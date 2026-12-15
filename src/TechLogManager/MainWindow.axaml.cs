@@ -9,7 +9,7 @@ namespace TechLogManager;
 
 public partial class MainWindow : Window
 {
-    private readonly List<LogEntry> _allLogEntries = [];
+    private readonly List<LogEntryViewModel> _allLogEntries = [];
     private readonly ObservableCollection<LogEntryViewModel> _logEntries = [];
     private readonly SettingsManager _settings = SettingsManager.Load();
     private LogManager? _logManager;
@@ -101,11 +101,13 @@ public partial class MainWindow : Window
         SharedProgressTextBlock.Text = $"{label}: {completed}/{total} ({percent}%)" + (failed > 0 ? $", {failed} failed" : "");
     }
 
-    private void RebuildVisibleLogEntries(IEnumerable<LogEntry> entries)
+    /// <summary>Shows the discovered logs that match the filter. Selected logs stay selected.</summary>
+    private void ApplyFilter()
     {
-        _logEntries.Clear();
+        var sources = CheckedSources(WpilogFilterCheckbox, HootFilterCheckbox, LimelightFilterCheckbox);
 
-        foreach (var entry in entries) _logEntries.Add(new LogEntryViewModel(entry));
+        _logEntries.Clear();
+        foreach (var log in _allLogEntries.Where(log => sources.Contains(log.Entry.Source))) _logEntries.Add(log);
 
         UpdateLogCountDisplay();
     }
@@ -160,9 +162,8 @@ public partial class MainWindow : Window
             }
 
             var result = await _logManager.ListAsync(sources);
-            _allLogEntries.AddRange(result.Entries);
-
-            RebuildVisibleLogEntries(_allLogEntries);
+            _allLogEntries.AddRange(result.Entries.Select(entry => new LogEntryViewModel(entry)));
+            ApplyFilter();
 
             Log("");
             Log($"Found {_allLogEntries.Count} log(s)!");
@@ -181,29 +182,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void FilterFlyout_Closed(object? sender, EventArgs e)
+    private void FilterFlyout_Closed(object? sender, EventArgs e)
     {
-        try
-        {
-            FilterButton.IsEnabled = false;
-            Log("Filtering logs...");
-
-            var sources = CheckedSources(WpilogFilterCheckbox, HootFilterCheckbox, LimelightFilterCheckbox);
-            var filteredEntries = _allLogEntries.Where(entry => sources.Contains(entry.Source)).ToList();
-
-            RebuildVisibleLogEntries(filteredEntries);
-
-            Log($"Filtered to show {filteredEntries.Count} log(s)!");
-        }
-        catch (Exception ex)
-        {
-            Log($"Filter failed: {ex.Message}");
-            await this.ShowMessageDialog("Error", $"Filter failed: {ex.Message}");
-        }
-        finally
-        {
-            FilterButton.IsEnabled = true;
-        }
+        ApplyFilter();
     }
 
     private async Task DownloadLogs(List<LogEntryViewModel> logs)
@@ -230,7 +211,7 @@ public partial class MainWindow : Window
         {
             await manager.DeleteAsync(log.Entry);
             _logEntries.Remove(log);
-            _allLogEntries.Remove(log.Entry);
+            _allLogEntries.Remove(log);
             UpdateLogCountDisplay();
         });
     }
