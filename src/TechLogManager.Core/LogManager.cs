@@ -22,8 +22,8 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
     }
 
     /// <summary>
-    /// Lists the logs of the given sources, newest first. A source that fails is reported in
-    /// <see cref="ListResult.Errors"/> and does not prevent the others from being listed.
+    /// Lists the logs of the given sources, newest first. A source (or a single Limelight) that fails is
+    /// reported in <see cref="ListResult.Errors"/> and does not prevent the others from being listed.
     /// </summary>
     public async Task<ListResult> ListAsync(IEnumerable<LogSource> sources, CancellationToken ct = default)
     {
@@ -34,11 +34,18 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
             try
             {
                 _log($"Listing {source} logs...");
-                entries.AddRange(source == LogSource.Limelight
-                    ? await _limelight.ListAsync(_robot, _log, ct)
-                    : await RobotLogs.ListAsync(_robot, source, _log, ct));
+                if (source == LogSource.Limelight)
+                {
+                    var result = await _limelight.ListAsync(_robot, _log, ct);
+                    entries.AddRange(result.Entries);
+                    errors.AddRange(result.Errors);
+                }
+                else
+                {
+                    entries.AddRange(await RobotLogs.ListAsync(_robot, source, _log, ct));
+                }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 var error = $"Error listing {source} logs: {ex.Message}";
                 _log(error);

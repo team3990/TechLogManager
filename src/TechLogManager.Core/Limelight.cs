@@ -12,7 +12,19 @@ public sealed class Limelight : IDisposable
 
     private const int Port = 5807;
 
-    private readonly HttpClient _httpClient = new();
+    /// <summary>How long a Limelight has to answer a request (this does not limit the duration of a download).</summary>
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    private readonly HttpClient _httpClient;
+
+    public Limelight() : this(new SocketsHttpHandler(), Timeout)
+    {
+    }
+
+    internal Limelight(HttpMessageHandler handler, TimeSpan timeout)
+    {
+        _httpClient = new HttpClient(handler) { Timeout = timeout };
+    }
 
     public void Dispose()
     {
@@ -24,7 +36,7 @@ public sealed class Limelight : IDisposable
         return $"http://{limelight}.local:{Port}";
     }
 
-    public async Task<List<LogEntry>> ListAsync(RobotConnection conn, Action<string> log, CancellationToken ct = default)
+    public async Task<ListResult> ListAsync(RobotConnection conn, Action<string> log, CancellationToken ct = default)
     {
         var json = await conn.TryReadAllTextAsync(LimelightListPath, ct)
                    ?? throw new FileNotFoundException($"{LimelightListPath} not found on the robot");
@@ -32,7 +44,15 @@ public sealed class Limelight : IDisposable
                          ?? throw new FormatException($"{LimelightListPath} is not a list of names");
         log($"Found {limelights.Count} Limelight(s): {string.Join(", ", limelights)}");
 
+        return await ListRecordingsAsync(limelights, log, ct);
+    }
+
+    /// <summary>Lists the recordings of each Limelight. One that does not answer is reported in the errors.</summary>
+    internal async Task<ListResult> ListRecordingsAsync(IEnumerable<string> limelights, Action<string> log,
+        CancellationToken ct = default)
+    {
         var entries = new List<LogEntry>();
+        var errors = new List<string>();
         foreach (var limelight in limelights)
             try
             {
@@ -42,12 +62,14 @@ public sealed class Limelight : IDisposable
                 entries.AddRange(videos.Select(video => new LogEntry(LogSource.Limelight,
                     $"{limelight}_{video.name}", video.name, null, video.size, Device: limelight)));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested) // HttpClient timeouts are OperationCanceledExceptions
             {
-                log($"Error listing recordings on {limelight}: {ex.Message}");
+                var error = $"Error listing recordings on {limelight}: {ex.Message}";
+                log(error);
+                errors.Add(error);
             }
 
-        return entries;
+        return new ListResult(entries, errors);
     }
 
     /// <summary>

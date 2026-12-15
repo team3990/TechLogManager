@@ -124,7 +124,7 @@ internal static class Program
         {
             await manager.ConnectAsync(ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             Console.Error.WriteLine(ex.Message);
             return Failure;
@@ -225,7 +225,7 @@ internal static class Program
                 var path = await manager.DownloadAsync(entry, dest, ct: ct);
                 results.Add(new TransferResult(entry.Name, entry.Source, path, null));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 Console.Error.WriteLine($"Error downloading {entry.Name}: {ex.Message}");
                 results.Add(new TransferResult(entry.Name, entry.Source, null, ex.Message));
@@ -257,7 +257,7 @@ internal static class Program
                 await manager.DeleteAsync(entry, ct);
                 results.Add(new TransferResult(entry.Name, entry.Source, null, null));
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 Console.Error.WriteLine($"Error deleting {entry.Name}: {ex.Message}");
                 results.Add(new TransferResult(entry.Name, entry.Source, null, ex.Message));

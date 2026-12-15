@@ -43,7 +43,7 @@ public sealed class RobotConnection : IDisposable
         {
             await _sftpClient.ConnectAsync(ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             throw new Exception($"Could not connect to {Host}: {ex.Message}", ex);
         }
