@@ -28,6 +28,9 @@ public sealed class RobotConnection : IDisposable
 
         _sftpClient = new SftpClient(hostName, port, Username, Password);
         _sftpClient.ConnectionInfo.Timeout = TimeSpan.FromSeconds(10);
+        // Time to wait for each answer, not for a whole download. Infinite by default, which would hang forever if the
+        // robot is turned off during a transfer.
+        _sftpClient.OperationTimeout = TimeSpan.FromSeconds(15);
     }
 
     public string Host { get; }
@@ -81,35 +84,36 @@ public sealed class RobotConnection : IDisposable
         return await Task.Run(() => _sftpClient.ReadAllText(path), ct);
     }
 
-    /// <summary>
-    /// Downloads a file. It is written to "{localPath}.part" first so an interrupted download never looks complete.
-    /// </summary>
     public async Task DownloadAsync(string remotePath, string localPath, IProgress<long>? bytesDownloaded = null,
         CancellationToken ct = default)
     {
-        var partPath = localPath + ".part";
-        try
-        {
-            await using (var stream = File.Create(partPath))
-            {
-                var progress = bytesDownloaded == null
-                    ? null
-                    : new Progress<DownloadFileProgressReport>(r => bytesDownloaded.Report((long)r.TotalBytesDownloaded));
-                await _sftpClient.DownloadFileAsync(remotePath, stream, progress, ct);
-            }
-
-            File.Move(partPath, localPath, true);
-        }
-        catch
-        {
-            File.Delete(partPath);
-            throw;
-        }
+        var progress = bytesDownloaded == null
+            ? null
+            : new Progress<DownloadFileProgressReport>(r => bytesDownloaded.Report((long)r.TotalBytesDownloaded));
+        await DisconnectOnTimeoutAsync(() => LocalFile.WriteAsync(localPath,
+            stream => _sftpClient.DownloadFileAsync(remotePath, stream, progress, ct)));
     }
 
     public Task DeleteFileAsync(string path, CancellationToken ct = default)
     {
-        return _sftpClient.DeleteFileAsync(path, ct);
+        return DisconnectOnTimeoutAsync(() => _sftpClient.DeleteFileAsync(path, ct));
+    }
+
+    /// <summary>
+    /// Disconnects if the robot stops answering, so the next operations fail right away instead of each waiting for
+    /// the timeout.
+    /// </summary>
+    private async Task DisconnectOnTimeoutAsync(Func<Task> operation)
+    {
+        try
+        {
+            await operation();
+        }
+        catch (SshOperationTimeoutException)
+        {
+            await Task.Run(_sftpClient.Disconnect);
+            throw;
+        }
     }
 
     /// <summary>Deletes <paramref name="directory"/> if it contains nothing.</summary>

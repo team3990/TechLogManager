@@ -101,16 +101,19 @@ public sealed class Limelight : IDisposable
         response.EnsureSuccessStatusCode();
 
         await using var input = await response.Content.ReadAsStreamAsync(ct);
-        await using var output = File.Create(localPath);
-        var buffer = new byte[81920];
-        long total = 0;
-        int read;
-        while ((read = await input.ReadAsync(buffer, ct)) > 0)
+        await LocalFile.WriteAsync(localPath, async output =>
         {
-            await output.WriteAsync(buffer.AsMemory(0, read), ct);
-            total += read;
-            bytesDownloaded?.Report(total);
-        }
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            // HttpClient.Timeout does not apply to the content
+            while ((read = await input.ReadAsync(buffer, ct).AsTask().WaitAsync(_httpClient.Timeout, ct)) > 0)
+            {
+                await output.WriteAsync(buffer.AsMemory(0, read), ct);
+                total += read;
+                bytesDownloaded?.Report(total);
+            }
+        });
     }
 
     public async Task DeleteAsync(LogEntry entry, CancellationToken ct = default)
