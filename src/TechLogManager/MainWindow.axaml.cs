@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<LogEntryViewModel> _logEntries = [];
     private readonly SettingsManager _settings = SettingsManager.Load();
     private LogManager? _logManager;
+    private bool _isBusy;
     private string? _realDestFolder;
 
     public MainWindow()
@@ -90,14 +91,14 @@ public partial class MainWindow : Window
         LogCountTextBlock.Text = $"Visible logs: {_logEntries.Count} / {_allLogEntries.Count}";
     }
 
-    private void SetProgress(string label, int completed, int total)
+    private void SetProgress(string label, int completed, int total, int failed = 0)
     {
         SharedProgressBar.Minimum = 0;
         SharedProgressBar.Maximum = Math.Max(1, total);
         SharedProgressBar.Value = Math.Min(completed, SharedProgressBar.Maximum);
 
         var percent = total == 0 ? 100 : (int)Math.Round(completed * 100.0 / total);
-        SharedProgressTextBlock.Text = $"{label}: {completed}/{total} ({percent}%)";
+        SharedProgressTextBlock.Text = $"{label}: {completed}/{total} ({percent}%)" + (failed > 0 ? $", {failed} failed" : "");
     }
 
     private void RebuildVisibleLogEntries(IEnumerable<LogEntry> entries)
@@ -133,7 +134,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        StartButton.IsEnabled = false;
+        SetBusy(true);
 
         try
         {
@@ -176,7 +177,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            StartButton.IsEnabled = true;
+            SetBusy(false);
         }
     }
 
@@ -205,111 +206,97 @@ public partial class MainWindow : Window
         }
     }
 
-    private async Task DownloadLog(LogEntryViewModel viewModel)
+    private async Task DownloadLogs(List<LogEntryViewModel> logs)
     {
-        if (_realDestFolder == null || _logManager == null) return;
+        if (string.IsNullOrWhiteSpace(_settings.RepositoryLocation))
+        {
+            await this.ShowMessageDialog("Error", "Please set the logs repo location in the settings first!");
+            return;
+        }
 
-        try
-        {
-            viewModel.IsDownloading = true;
-            await _logManager.DownloadAsync(viewModel.Entry, _realDestFolder);
-        }
-        catch (Exception ex)
-        {
-            Log($"Error downloading {viewModel.Name}: {ex.Message}");
-            await this.ShowMessageDialog("Error", $"Download failed: {ex.Message}");
-        }
-        finally
-        {
-            viewModel.IsDownloading = false;
-        }
+        if (_realDestFolder is not { } dest) return;
+        await RunOnLogs("Download", logs, (manager, log) => manager.DownloadAsync(log.Entry, dest));
     }
 
-    private async Task DeleteLog(LogEntryViewModel viewModel)
+    private async Task DeleteLogs(List<LogEntryViewModel> logs)
     {
-        if (_logManager == null) return;
-
-        try
+        await RunOnLogs("Delete", logs, async (manager, log) =>
         {
-            viewModel.IsDeleting = true;
-            await _logManager.DeleteAsync(viewModel.Entry);
-            _logEntries.Remove(viewModel);
-            _allLogEntries.Remove(viewModel.Entry);
+            await manager.DeleteAsync(log.Entry);
+            _logEntries.Remove(log);
+            _allLogEntries.Remove(log.Entry);
             UpdateLogCountDisplay();
-        }
-        catch (Exception ex)
+        });
+    }
+
+    /// <summary>Runs an action on each log. The ones that fail are skipped and reported in a single dialog at the end.</summary>
+    private async Task RunOnLogs(string label, List<LogEntryViewModel> logs,
+        Func<LogManager, LogEntryViewModel, Task> action)
+    {
+        if (logs.Count == 0 || _isBusy) return;
+        if (_logManager is not { } manager)
         {
-            Log($"Error deleting {viewModel.Name}: {ex.Message}");
-            await this.ShowMessageDialog("Error", $"Delete failed: {ex.Message}");
+            await this.ShowMessageDialog("Error", "Not connected to the robot, please discover the logs again.");
+            return;
         }
-        finally
+
+        var failures = new List<string>();
+        SetBusy(true);
+        SetProgress($"{label} progress", 0, logs.Count);
+
+        for (var i = 0; i < logs.Count; i++)
         {
-            viewModel.IsDeleting = false;
+            try
+            {
+                await action(manager, logs[i]);
+            }
+            catch (Exception ex)
+            {
+                Log($"{label} of {logs[i].Name} failed: {ex.Message}");
+                failures.Add($"{logs[i].Name}: {ex.Message}");
+            }
+
+            SetProgress($"{label} progress", i + 1, logs.Count, failures.Count);
         }
+
+        SetBusy(false);
+        Log($"{label} finished: {logs.Count - failures.Count}/{logs.Count} succeeded");
+
+        if (failures.Count > 0)
+            await this.ShowMessageDialog("Error",
+                $"{label} failed for {failures.Count} of {logs.Count} log(s):\n{string.Join("\n", failures)}");
+    }
+
+    /// <summary>
+    /// Only one discovery / download / delete runs at a time: starting a discovery closes the connection that the
+    /// others use.
+    /// </summary>
+    private void SetBusy(bool busy)
+    {
+        _isBusy = busy;
+        StartButton.IsEnabled = !busy;
+        BulkActionsPanel.IsEnabled = !busy;
+        foreach (var log in _logEntries) log.IsBusy = busy;
     }
 
     private async void DownloadAllButton_Click(object? sender, RoutedEventArgs e)
     {
-        var entries = _logEntries.ToList();
-        SetProgress("Download progress", 0, entries.Count);
-
-        var completed = 0;
-        foreach (var entry in entries)
-        {
-            await DownloadLog(entry);
-            completed++;
-            SetProgress("Download progress", completed, entries.Count);
-        }
-
-        Log($"All downloads completed! ({completed}/{entries.Count})");
+        await DownloadLogs(_logEntries.ToList());
     }
 
     private async void DeleteAllButton_Click(object? sender, RoutedEventArgs e)
     {
-        var entries = _logEntries.ToList();
-        SetProgress("Delete progress", 0, entries.Count);
-
-        var completed = 0;
-        foreach (var entry in entries)
-        {
-            await DeleteLog(entry);
-            completed++;
-            SetProgress("Delete progress", completed, entries.Count);
-        }
-
-        Log($"All deletes completed! ({completed}/{entries.Count})");
+        await DeleteLogs(_logEntries.ToList());
     }
 
     private async void DownloadSelectedButton_Click(object? sender, RoutedEventArgs e)
     {
-        var selected = _logEntries.Where(x => x.IsSelected).ToList();
-        SetProgress("Download progress", 0, selected.Count);
-
-        var completed = 0;
-        foreach (var entry in selected)
-        {
-            await DownloadLog(entry);
-            completed++;
-            SetProgress("Download progress", completed, selected.Count);
-        }
-
-        Log($"Downloaded {completed}/{selected.Count} selected log(s)!");
+        await DownloadLogs(_logEntries.Where(x => x.IsSelected).ToList());
     }
 
     private async void DeleteSelectedButton_Click(object? sender, RoutedEventArgs e)
     {
-        var selected = _logEntries.Where(x => x.IsSelected).ToList();
-        SetProgress("Delete progress", 0, selected.Count);
-
-        var completed = 0;
-        foreach (var entry in selected)
-        {
-            await DeleteLog(entry);
-            completed++;
-            SetProgress("Delete progress", completed, selected.Count);
-        }
-
-        Log($"Deleted {completed}/{selected.Count} selected log(s)!");
+        await DeleteLogs(_logEntries.Where(x => x.IsSelected).ToList());
     }
 
     private void SelectAllButton_Click(object? sender, RoutedEventArgs e)
@@ -322,14 +309,14 @@ public partial class MainWindow : Window
         foreach (var entry in _logEntries) entry.IsSelected = false;
     }
 
-    private void DownloadButton_Click(object? sender, RoutedEventArgs e)
+    private async void DownloadButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: LogEntryViewModel viewModel }) _ = DownloadLog(viewModel);
+        if (sender is Button { DataContext: LogEntryViewModel viewModel }) await DownloadLogs([viewModel]);
     }
 
-    private void DeleteButton_Click(object? sender, RoutedEventArgs e)
+    private async void DeleteButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (sender is Button { DataContext: LogEntryViewModel viewModel }) _ = DeleteLog(viewModel);
+        if (sender is Button { DataContext: LogEntryViewModel viewModel }) await DeleteLogs([viewModel]);
     }
 }
 
@@ -354,13 +341,8 @@ public class LogEntryViewModel(LogEntry entry) : ObservableObject
         set => SetProperty(ref field, value);
     }
 
-    public bool IsDownloading
-    {
-        get;
-        set => SetProperty(ref field, value);
-    }
-
-    public bool IsDeleting
+    /// <summary>True while any operation is running (not only on this log).</summary>
+    public bool IsBusy
     {
         get;
         set => SetProperty(ref field, value);

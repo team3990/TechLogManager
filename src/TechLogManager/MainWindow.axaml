@@ -80,7 +80,7 @@
             <TextBlock Grid.Row="0" Text="Discovered Logs" FontSize="20" FontWeight="Bold" />
 
             <!-- Bulk Actions -->
-            <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="10">
+            <StackPanel Name="BulkActionsPanel" Grid.Row="2" Orientation="Horizontal" Spacing="10">
                 <Button Name="SelectAllButton" Content="Select All" Click="SelectAllButton_Click" />
                 <Button Name="DeselectAllButton" Content="Deselect All" Click="DeselectAllButton_Click" />
                 <Button Name="DownloadSelectedButton" Content="Download Selected" Click="DownloadSelectedButton_Click" />
@@ -121,9 +121,9 @@
                                 </StackPanel>
 
                                 <Button Grid.Column="4" Content="Download" Click="DownloadButton_Click"
-                                        IsEnabled="{CompiledBinding !IsDownloading}" Width="100" />
+                                        IsEnabled="{CompiledBinding !IsBusy}" Width="100" />
                                 <Button Grid.Column="6" Content="Delete" Click="DeleteButton_Click" Foreground="Red"
-                                        IsEnabled="{CompiledBinding !IsDeleting}" Width="100" />
+                                        IsEnabled="{CompiledBinding !IsBusy}" Width="100" />
                             </Grid>
                         </Border>
                     </DataTemplate>

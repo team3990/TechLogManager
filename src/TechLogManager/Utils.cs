@@ -13,17 +13,17 @@ public static class Utils
         {
             Title = title,
             Width = 400,
-            Height = 150,
+            SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             CanResize = false
         };
 
         var stack = new StackPanel { Margin = new Thickness(20) };
-        stack.Children.Add(new TextBlock
+        stack.Children.Add(new ScrollViewer
         {
-            Text = message,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 0, 0, 20)
+            MaxHeight = 300,
+            Margin = new Thickness(0, 0, 0, 20),
+            Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }
         });
 
         var button = new Button
