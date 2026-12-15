@@ -9,6 +9,19 @@ public static class Utils
 {
     public static async Task ShowMessageDialog(this Window window, string title, string message)
     {
+        await window.ShowDialog(title, message, "OK");
+    }
+
+    /// <summary>Returns true if <paramref name="confirmText"/> was clicked, false if cancelled or closed.</summary>
+    public static async Task<bool> ShowConfirmDialog(this Window window, string title, string message,
+        string confirmText)
+    {
+        return await window.ShowDialog(title, message, "Cancel", confirmText);
+    }
+
+    private static async Task<bool> ShowDialog(this Window window, string title, string message, string closeText,
+        string? confirmText = null)
+    {
         var dialog = new Window
         {
             Title = title,
@@ -26,17 +39,27 @@ public static class Utils
             Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap }
         });
 
-        var button = new Button
+        var buttons = new StackPanel
         {
-            Content = "OK",
+            Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Width = 100
+            Spacing = 10
         };
-        button.Click += (_, _) => dialog.Close();
-        stack.Children.Add(button);
+        stack.Children.Add(buttons);
+
+        var closeButton = new Button { Content = closeText, MinWidth = 100, IsCancel = true };
+        closeButton.Click += (_, _) => dialog.Close(false);
+        buttons.Children.Add(closeButton);
+
+        if (confirmText != null)
+        {
+            var confirmButton = new Button { Content = confirmText, MinWidth = 100, Foreground = Brushes.Red };
+            confirmButton.Click += (_, _) => dialog.Close(true);
+            buttons.Children.Add(confirmButton);
+        }
 
         dialog.Content = stack;
-        await dialog.ShowDialog(window);
+        return await dialog.ShowDialog<bool>(window);
     }
 
     public static void Log(string message)

@@ -220,6 +220,12 @@ public partial class MainWindow : Window
 
     private async Task DeleteLogs(List<LogEntryViewModel> logs)
     {
+        if (logs.Count == 0) return;
+        var what = logs.Count == 1 ? logs[0].Name : $"{logs.Count} logs";
+        if (!await this.ShowConfirmDialog("Delete logs", $"Delete {what} from the robot? This cannot be undone.",
+                "Delete"))
+            return;
+
         await RunOnLogs("Delete", logs, async (manager, log) =>
         {
             await manager.DeleteAsync(log.Entry);
