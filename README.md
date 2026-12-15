@@ -53,11 +53,11 @@ Exit codes: `0` success, `1` something failed (connection, a log type could not 
 
 ## Building
 
-Requires the .NET 10 SDK.
+Requires the .NET 11 SDK.
 
 ```shell
 dotnet build TechLogManager.slnx
-dotnet test TechLogManager.slnx
+dotnet test --solution TechLogManager.slnx
 dotnet run --project src/TechLogManager       # desktop app
 dotnet run --project src/TechLogManager.Cli -- list
 ```

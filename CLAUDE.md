@@ -1,7 +1,7 @@
 # TechLogManager
 
 Tool for FRC team 3990 to list, download and delete robot logs from a **2027 Systemcore** robot (no roboRIO support).
-Desktop app (Avalonia) + CLI (`tlm`), both thin layers over a shared core library. .NET 10, C# 14.
+Desktop app (Avalonia) + CLI (`tlm`), both thin layers over a shared core library. .NET 11.
 
 ## Layout
 
@@ -25,7 +25,7 @@ logsSample/                   real sample logs, NOT committed (gitignored); used
 
 ```shell
 dotnet build TechLogManager.slnx
-dotnet test TechLogManager.slnx
+dotnet test --solution TechLogManager.slnx
 dotnet run --project src/TechLogManager.Cli -- list --json
 ```
 

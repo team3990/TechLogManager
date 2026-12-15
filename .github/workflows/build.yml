@@ -16,24 +16,24 @@ jobs:
           - os: macos-latest
             runtime: osx-x64
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
       - name: Test
-        run: dotnet test TechLogManager.slnx
+        run: dotnet test --solution TechLogManager.slnx
       - name: Publish GUI
         run: dotnet publish src/TechLogManager -c Release -r ${{ matrix.runtime }} -o publish/gui
       - name: Publish CLI
         run: dotnet publish src/TechLogManager.Cli -c Release -r ${{ matrix.runtime }} -o publish/cli
       - name: Upload GUI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.runtime }}-gui
           path: publish/gui
       - name: Upload CLI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.runtime }}-cli
           path: publish/cli
