@@ -46,11 +46,31 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
             }
 
         // Stable sort: entries without a date keep their relative order, after the dated ones
-        var sorted = entries
+        var sorted = MakeNamesUnique(entries)
             .OrderBy(e => e.Date == null)
             .ThenByDescending(e => e.Date)
             .ToList();
         return new ListResult(sorted, errors);
+    }
+
+    /// <summary>
+    /// Adds "_2", "_3"... to the names already used by a previous entry (e.g. the same log name in the internal storage
+    /// and on the USB stick). Names select logs in the CLI and are the local file names, so duplicates would make
+    /// downloads overwrite each other.
+    /// </summary>
+    internal static List<LogEntry> MakeNamesUnique(IEnumerable<LogEntry> entries)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var unique = new List<LogEntry>();
+        foreach (var entry in entries)
+        {
+            var name = entry.Name;
+            for (var i = 2; !used.Add(name); i++)
+                name = $"{Path.GetFileNameWithoutExtension(entry.Name)}_{i}{Path.GetExtension(entry.Name)}";
+            unique.Add(entry with { Name = name });
+        }
+
+        return unique;
     }
 
     /// <summary>Downloads a log under <paramref name="dest"/> and returns the local file (or folder, for Limelight).</summary>
