@@ -45,15 +45,22 @@ public partial class MainWindow : Window
 
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
-        DisposeLogManager();
+        // The current connection stays open: the discovered logs can still be downloaded, a new address is only used by
+        // the next discovery
         var settingsWindow = new SettingsWindow();
         settingsWindow.LoadSettings(_settings);
-        await settingsWindow.ShowDialog(this);
-        SetFolderPathDate();
+        var saved = await settingsWindow.ShowDialog<bool>(this);
+        if (!saved) return;
         RobotHostTextBox.Text = _settings.RobotHost;
+        UpdateDestinationFolder();
     }
 
     private void DestinationFolderTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateDestinationFolder();
+    }
+
+    private void UpdateDestinationFolder()
     {
         var folderEnd = DestinationFolderTextBox.Text?.Trim();
 

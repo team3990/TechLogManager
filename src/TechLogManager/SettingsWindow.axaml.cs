@@ -21,18 +21,27 @@ public partial class SettingsWindow : Window
         RepoFolderTextBox.Text = _settings.RepositoryLocation;
     }
 
-    private void SaveButton_Click(object sender, RoutedEventArgs e)
+    private async void SaveButton_Click(object sender, RoutedEventArgs e)
     {
         if (_settings == null) Console.WriteLine("No settings to save to");
         if (RobotHostTextBox.Text != null) _settings?.RobotHost = RobotHostTextBox.Text.Trim();
         if (RepoFolderTextBox.Text != null) _settings?.RepositoryLocation = RepoFolderTextBox.Text;
-        _settings?.Save();
-        Close();
+        try
+        {
+            _settings?.Save();
+        }
+        catch (Exception ex)
+        {
+            await this.ShowMessageDialog("Error", $"Could not save the settings: {ex.Message}");
+            return;
+        }
+
+        Close(true);
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)
     {
-        Close();
+        Close(false);
     }
 
     private async void BrowseRepoFolderButton_Click(object? sender, RoutedEventArgs e)
