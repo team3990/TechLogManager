@@ -21,7 +21,7 @@ and download the GUI or CLI artifact for your OS.
    (default `robot.local`, `172.26.0.1` over USB on Windows).
 2. Pick the log types and click **Discover Logs**.
 3. Download or delete logs, one by one, the selected ones, or all the visible ones. Downloads go to
-   `{repo location}/{folder name}`.
+   `{repo location}/{folder name}`. Deleting asks for confirmation, it cannot be undone.
 
 ## Command line
 
@@ -50,6 +50,8 @@ Exit codes: `0` success, `1` something failed (connection, a log type could not 
 {dest}/hoot/2026-10-06_19-08-23.hoot
 {dest}/limelight/{limelight}/{recording}/video.avi, manifest.jsonl, bootlog.txt.gz
 ```
+
+If the robot and its USB stick both have a log with the same name, the second one is named `..._2`.
 
 ## Building
 

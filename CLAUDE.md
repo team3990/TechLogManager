@@ -3,6 +3,9 @@
 Tool for FRC team 3990 to list, download and delete robot logs from a **2027 Systemcore** robot (no roboRIO support).
 Desktop app (Avalonia) + CLI (`tlm`), both thin layers over a shared core library. .NET 11.
 
+The previous version (roboRIO + Driver Station logs, SCP, GUI only, releases up to v2.1.0) is on the `old` branch. Do
+not reuse its `DownloadAll` helpers: the hoot one deletes the logs, the Driver Station one never worked.
+
 ## Layout
 
 ```
@@ -13,11 +16,13 @@ src/TechLogManager.Core/      all the logic, no UI dependency
   RobotLogs.cs                .wpilog and .hoot files in /home/systemcore/logs and /U/logs
   Limelight.cs                Limelight recordings over HTTP (port 5807)
   LogFileNames.cs             dates / match info parsed from file names
+  LocalFile.cs                writes downloads to *.part, then renames them
   LogEntry.cs                 LogEntry record, LogSource / MatchType enums, MatchInfo
   SettingsManager.cs          %AppData%/TechLogManager/settings.json (RobotHost, RepositoryLocation), shared by GUI and CLI
 src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow); Utils.cs has GUI-only helpers
 src/TechLogManager.Cli/       System.CommandLine CLI, assembly name "tlm"
-tests/TechLogManager.Core.Tests/  xUnit tests (file name parsing)
+tests/TechLogManager.Core.Tests/  xunit.v3 tests (file name parsing, unique names, Limelight with a fake HTTP handler)
+global.json                   makes `dotnet test` use Microsoft.Testing.Platform (required by xunit.v3)
 logsSample/                   real sample logs, NOT committed (gitignored); used by a test if present
 ```
 
@@ -42,10 +47,23 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   `GET /recording/{name}.avi` (+ `_manifest.jsonl`, `_bootlog.txt.gz`), `DELETE /delete-video?name={name}.avi`.
   These are undocumented: the delete endpoint has not been tested on a real Limelight.
 - Dates in `LogEntry` are UTC `DateTimeOffset`s (file modification time if the name has no date); displayed in local time.
-- If a log type fails to list, the others are still listed (`ListResult.Errors`).
+- If a log type (or a single Limelight) fails to list, the others are still listed (`ListResult.Errors`).
+- `LogEntry.Name` is unique (it selects logs in the CLI and is the local file name): `LogManager.MakeNamesUnique` adds
+  `_2` to a log that is both in the internal storage and on the USB stick. `RemotePath` keeps the real path.
 - Downloads go to `{dest}/wpilog/`, `{dest}/hoot/`, `{dest}/limelight/{limelight}/{recording}/`.
-  SFTP downloads are written to `*.part` then renamed.
+  Files are written to `*.part` then renamed, so an interrupted download never looks complete.
+- The robot is often turned off during a transfer. SFTP answers time out after 15 s, then the connection is closed so
+  the next logs fail right away; Limelight requests time out after 10 s.
+- `HttpClient` timeouts are `OperationCanceledException`s: to tell them from a real cancellation, catch with
+  `when (!ct.IsCancellationRequested)`, not `when (ex is not OperationCanceledException)`.
 - Deleting the last hoot file of a session also deletes its (empty) session folder.
+
+## GUI behaviour
+
+- One operation at a time (`MainWindow.SetBusy`): a discovery replaces the connection used by downloads and deletes.
+- `RunOnLogs` runs every download / delete, single or bulk, and reports the failures in one dialog at the end.
+- Deleting always asks for confirmation.
+- Opening the settings must not close the connection (the discovered logs still need it).
 
 ## Using the CLI to get logs (for Claude)
 
@@ -71,6 +89,10 @@ tlm download <name> <name> --dest <dir>
 Any SFTP server works if it exposes `/home/systemcore/logs` and accepts systemcore/systemcore. For example the
 `sftpserver` Python package (`pip install sftpserver`), run from a folder containing `home/systemcore/logs/...`:
 `sftpserver --host 127.0.0.1 --port 3373 --keyfile <rsa key>`, then `tlm --host 127.0.0.1:3373 list`.
+
+Limelights can be faked with an HTTP proxy that answers the requests to `http://{name}.local:5807`: `HttpClient` uses
+the `http_proxy` environment variable. The GUI can be driven without a display with the `Avalonia.Headless` package.
+Set `XDG_CONFIG_HOME` (Linux) to use other settings than the real ones.
 
 ## Code style
 
