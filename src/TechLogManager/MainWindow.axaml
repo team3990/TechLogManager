@@ -14,99 +14,113 @@
     <Panel>
     <Grid Margin="10" ColumnDefinitions="Auto,20,*">
         <!-- Left Panel: Settings and Controls -->
-        <Grid Grid.Column="0" RowDefinitions="Auto,20,Auto,20,Auto,20,Auto,20,Auto,*,Auto">
-            <!-- Robot Address -->
-            <StackPanel Grid.Row="0">
-                <TextBlock Text="Robot address" FontSize="18" FontWeight="Bold"
-                           HorizontalAlignment="Left" />
-                <TextBox Name="RobotHostTextBox"
-                         Width="200"
-                         Height="40"
-                         Margin="0,10,0,0"
-                         FontSize="16"
-                         HorizontalAlignment="Left"
-                         TextAlignment="Center" />
-            </StackPanel>
+        <Grid Grid.Column="0" RowDefinitions="*,10,Auto">
+            <!-- Scrolls in small windows, so that the discovery button is always visible -->
+            <ScrollViewer Grid.Row="0">
+                <Grid RowDefinitions="Auto,20,Auto,20,Auto,20,Auto">
+                    <!-- Robot Address -->
+                    <StackPanel Grid.Row="0">
+                        <TextBlock Text="Robot address" FontSize="18" FontWeight="Bold"
+                                   HorizontalAlignment="Left" />
+                        <TextBox Name="RobotHostTextBox"
+                                 Width="200"
+                                 Height="40"
+                                 Margin="0,10,0,0"
+                                 FontSize="16"
+                                 HorizontalAlignment="Left"
+                                 TextAlignment="Center" />
+                    </StackPanel>
 
-            <!-- Path Selection -->
-            <StackPanel Grid.Row="2">
-                <TextBlock Text="Folder name" FontSize="18" FontWeight="Bold" HorizontalAlignment="Left" />
-                <TextBox Name="DestinationFolderTextBox"
-                         Width="200"
-                         Height="40"
-                         Margin="0,10,0,0"
-                         FontSize="16"
-                         HorizontalAlignment="Left"
-                         TextAlignment="Center"
-                         TextChanged="DestinationFolderTextBox_TextChanged" />
-                <TextBlock Name="DestinationFolderText" Width="180" Text="" TextWrapping="Wrap" FontSize="14" />
-            </StackPanel>
+                    <!-- Path Selection -->
+                    <StackPanel Grid.Row="2">
+                        <TextBlock Text="Folder name" FontSize="18" FontWeight="Bold" HorizontalAlignment="Left" />
+                        <TextBox Name="DestinationFolderTextBox"
+                                 Width="200"
+                                 Height="40"
+                                 Margin="0,10,0,0"
+                                 FontSize="16"
+                                 HorizontalAlignment="Left"
+                                 TextAlignment="Center"
+                                 TextChanged="DestinationFolderTextBox_TextChanged" />
+                        <TextBlock Name="DestinationFolderText" Width="180" Text="" TextWrapping="Wrap" FontSize="14" />
+                    </StackPanel>
 
-            <!-- What to Download -->
-            <StackPanel Grid.Row="4">
-                <TextBlock Text="What to Download" FontSize="16" FontWeight="Bold" HorizontalAlignment="Left" />
-                <StackPanel HorizontalAlignment="Left" Margin="0,10,0,0">
-                    <CheckBox Name="WpilogCheckbox" Content="WPILib logs (.wpilog)" IsChecked="True" />
-                    <CheckBox Name="HootCheckbox" Content="CTRE logs (.hoot)" IsChecked="True" />
-                    <CheckBox Name="LimelightCheckbox" Content="Limelight Recordings" IsChecked="True" />
-                    <CheckBox Name="DriverStationCheckbox" Content="Driver Station logs" IsChecked="True"
-                              ToolTip.Tip="Logs of the Driver Station of this computer. They are hidden by default, see the filter." />
-                </StackPanel>
-            </StackPanel>
+                    <!-- What to Download -->
+                    <StackPanel Grid.Row="4">
+                        <TextBlock Text="What to Download" FontSize="16" FontWeight="Bold" HorizontalAlignment="Left" />
+                        <StackPanel HorizontalAlignment="Left" Margin="0,10,0,0">
+                            <CheckBox Name="WpilogCheckbox" Content="WPILib logs (.wpilog)" IsChecked="True" />
+                            <CheckBox Name="HootCheckbox" Content="CTRE logs (.hoot)" IsChecked="True" />
+                            <CheckBox Name="LimelightCheckbox" Content="Limelight Recordings" IsChecked="True" />
+                            <CheckBox Name="DriverStationCheckbox" Content="Driver Station logs" IsChecked="True"
+                                      ToolTip.Tip="Logs of the Driver Station of this computer. They are hidden by default, see the filter." />
+                        </StackPanel>
+                    </StackPanel>
 
-            <!-- Action Buttons -->
-            <StackPanel Grid.Row="10" Orientation="Horizontal" HorizontalAlignment="Left">
+                    <!-- Bulk Actions -->
+                    <StackPanel Name="BulkActionsPanel" Grid.Row="6" Spacing="8">
+                        <StackPanel.Styles>
+                            <Style Selector="Button">
+                                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                            </Style>
+                        </StackPanel.Styles>
+                        <Button Name="DownloadSelectedButton" Content="Download Selected" Click="DownloadSelectedButton_Click" />
+                        <Button Name="DownloadAllButton" Content="Download All" Click="DownloadAllButton_Click" />
+                        <Button Name="ZipButton" Content="Zip Logs" Click="ZipButton_Click"
+                                ToolTip.Tip="Put logs of the robot, or already downloaded, in a zip file to share them" />
+                        <Button Name="DeleteSelectedButton" Content="Delete Selected" Click="DeleteSelectedButton_Click" />
+                        <Button Name="DeleteAllButton" Content="Delete All" Click="DeleteAllButton_Click" />
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+
+            <!-- Discovery -->
+            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Left">
                 <Button Name="StartButton" Content="Discover Logs" Width="140" Height="40" Click="StartButton_Click" />
             </StackPanel>
         </Grid>
 
         <!-- Right Panel: Log List View -->
-        <Grid Grid.Column="2" RowDefinitions="Auto,10,Auto,10,Auto,10,*">
-            <!-- Settings Button -->
-            <Button Name="SettingsButton"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Top"
-                    Grid.Row="0"
-                    Click="SettingsButton_Click"
-                    Background="Transparent"
-                    BorderThickness="1"
-                    BorderBrush="Gray"
-                    Padding="10"
-                    ToolTip.Tip="Settings"
-                    Cursor="Hand">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                    <TextBlock Text="⚙️" FontSize="16" />
-                    <TextBlock Text="Settings" FontSize="12" VerticalAlignment="Center" />
+        <Grid Grid.Column="2" RowDefinitions="Auto,10,Auto,10,*">
+            <TextBlock Grid.Row="0" Text="Discovered Logs" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" />
+
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right">
+                <!-- Selection and Filter -->
+                <StackPanel Name="SelectionPanel" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Button Name="SelectAllButton" Content="Select All" Click="SelectAllButton_Click" />
+                    <Button Name="DeselectAllButton" Content="Deselect All" Click="DeselectAllButton_Click" />
+                    <DropDownButton Name="FilterButton" Content="Filter">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Closed="FilterFlyout_Closed">
+                                <CheckBox Name="WpilogFilterCheckbox" Content="WPILib logs (.wpilog)" IsChecked="True" />
+                                <CheckBox Name="HootFilterCheckbox" Content="CTRE logs (.hoot)" IsChecked="True" />
+                                <CheckBox Name="LimelightFilterCheckbox" Content="Limelight Recordings" IsChecked="True" />
+                                <!-- Many small logs: only shown if asked -->
+                                <CheckBox Name="DriverStationFilterCheckbox" Content="Driver Station logs" IsChecked="False" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
                 </StackPanel>
-            </Button>
 
-            <TextBlock Grid.Row="0" Text="Discovered Logs" FontSize="20" FontWeight="Bold" />
-
-            <!-- Bulk Actions -->
-            <StackPanel Name="BulkActionsPanel" Grid.Row="2" Orientation="Horizontal" Spacing="10">
-                <Button Name="SelectAllButton" Content="Select All" Click="SelectAllButton_Click" />
-                <Button Name="DeselectAllButton" Content="Deselect All" Click="DeselectAllButton_Click" />
-                <Button Name="DownloadSelectedButton" Content="Download Selected" Click="DownloadSelectedButton_Click" />
-                <Button Name="DeleteSelectedButton" Content="Delete Selected" Click="DeleteSelectedButton_Click" />
-                <Button Name="DownloadAllButton" Content="Download All" Click="DownloadAllButton_Click" />
-                <Button Name="DeleteAllButton" Content="Delete All" Click="DeleteAllButton_Click" />
-                <Button Name="ZipButton" Content="Zip Logs" Click="ZipButton_Click"
-                        ToolTip.Tip="Put logs of the robot, or already downloaded, in a zip file to share them" />
-                <DropDownButton Name="FilterButton" Content="Filter">
-                    <DropDownButton.Flyout>
-                        <MenuFlyout Closed="FilterFlyout_Closed">
-                            <CheckBox Name="WpilogFilterCheckbox" Content="WPILib logs (.wpilog)" IsChecked="True" />
-                            <CheckBox Name="HootFilterCheckbox" Content="CTRE logs (.hoot)" IsChecked="True" />
-                            <CheckBox Name="LimelightFilterCheckbox" Content="Limelight Recordings" IsChecked="True" />
-                            <!-- Many small logs: only shown if asked -->
-                            <CheckBox Name="DriverStationFilterCheckbox" Content="Driver Station logs" IsChecked="False" />
-                        </MenuFlyout>
-                    </DropDownButton.Flyout>
-                </DropDownButton>
+                <!-- Settings Button -->
+                <Button Name="SettingsButton"
+                        Click="SettingsButton_Click"
+                        Background="Transparent"
+                        BorderThickness="1"
+                        BorderBrush="Gray"
+                        Padding="10"
+                        ToolTip.Tip="Settings"
+                        Cursor="Hand">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <TextBlock Text="⚙️" FontSize="16" />
+                        <TextBlock Text="Settings" FontSize="12" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
 
             <!-- Counts and Progress -->
-            <StackPanel Grid.Row="4" Spacing="4">
+            <StackPanel Grid.Row="2" Spacing="4">
                 <TextBlock Name="LogCountTextBlock" Text="Visible logs: 0 / 0" FontWeight="Bold" />
 
                 <TextBlock Name="SharedProgressTextBlock" Text="Progress: 0/0 (100%)" FontSize="12" />
@@ -114,7 +128,7 @@
             </StackPanel>
 
             <!-- Log List -->
-            <ListBox Grid.Row="6" Name="LogListBox" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+            <ListBox Grid.Row="4" Name="LogListBox" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                 <ListBox.ItemTemplate>
                     <DataTemplate DataType="local:LogEntryViewModel">
                         <Border BorderBrush="Gray" BorderThickness="1" Padding="7.2, 6.8, 7.2, 6.8" Margin="-5"

@@ -378,6 +378,7 @@ public partial class MainWindow : Window
         _isBusy = busy;
         StartButton.IsEnabled = !busy;
         BulkActionsPanel.IsEnabled = !busy;
+        SelectionPanel.IsEnabled = !busy;
         foreach (var log in _logEntries) log.IsBusy = busy;
     }
 
