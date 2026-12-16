@@ -4,7 +4,7 @@ Tool for FRC team 3990 to list, download and delete robot logs from a **2027 Sys
 and to crop and merge local .wpilog files.
 Desktop app (Avalonia) + CLI (`tlm`) + MCP server (`tlm mcp`), all thin layers over a shared core library. .NET 11.
 
-The previous version (roboRIO + Driver Station logs, SCP, GUI only, releases up to v2.1.0) is on the `old` branch. Do
+The previous version (roboRIO + Driver Station logs, SCP, GUI only, releases up to v2.1.0) is in the `old` tag. Do
 not reuse its `DownloadAll` helpers: the hoot one deletes the logs, the Driver Station one never worked.
 
 **Every feature that reads the content of logs must work with both 2026 and 2027 logs** (the robot connection is 2027
