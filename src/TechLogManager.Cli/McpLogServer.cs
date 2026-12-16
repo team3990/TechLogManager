@@ -22,6 +22,9 @@ internal sealed class McpLogServer(string? defaultHost)
         Call list_logs to see what is on the robot, then download_logs with the names you need (or latest / all).
         Logs can be hundreds of MB: check the sizes and only download what is needed.
         This computer must be on the robot's network. If the connection fails, tell the user instead of retrying.
+        The Driver Station logs (source driverStation) are on the computer that runs the Driver Station, and only listed
+        if it is this one. They do not need the robot. They have the console, errors and connection state. They are not
+        included by default: ask for this source to list or download them.
         crop_logs and merge_logs work on .wpilog files already on this computer, without the robot.
         This server cannot delete logs.
         It does not read what is in the logs. Only if the user wants a log analyzed: use the tools of the wpilog-mcp
@@ -31,7 +34,8 @@ internal sealed class McpLogServer(string? defaultHost)
         """;
 
     private const string SourcesDescription =
-        "Log types to include (default: all). Without limelight, there is no 10 s wait for each Limelight that is off.";
+        "Log types to include (default: all except driverStation, also when the logs are selected by name). Without limelight, " +
+        "there is no 10 s wait for each Limelight that is off.";
 
     private const string EventDescription = "Only include logs of this event, e.g. BCVI";
 
@@ -112,8 +116,8 @@ internal sealed class McpLogServer(string? defaultHost)
         CancellationToken ct = default)
     {
         var filter = CreateFilter(matchesOnly, eventName, match);
-        using var manager = await ConnectAsync(host, ct);
-        var result = await manager.ListAsync(SourcesOrAll(sources), ct);
+        using var manager = CreateManager(host);
+        var result = await ListAsync(manager, sources, ct);
         var logs = LogSelection.Select(result.Entries, filter: filter, latest: latest);
         return new LogList(manager.Host, logs.Count, logs.Sum(l => l.Size ?? 0), logs, result.Errors);
     }
@@ -157,8 +161,8 @@ internal sealed class McpLogServer(string? defaultHost)
             throw new McpException($"'destination' must be an absolute path, got '{destination}'");
 
         var filter = CreateFilter(matchesOnly, eventName, match);
-        using var manager = await ConnectAsync(host, ct);
-        var listed = await manager.ListAsync(SourcesOrAll(sources), ct);
+        using var manager = CreateManager(host);
+        var listed = await ListAsync(manager, sources, ct);
 
         List<LogEntry> selected;
         try
@@ -261,7 +265,12 @@ internal sealed class McpLogServer(string? defaultHost)
                     directories, "{destination}/hoot/{name}"),
                 new SourceInfo(LogSource.Limelight, "Limelight recordings, downloaded over HTTP from each Limelight " +
                                                     $"named in {Limelight.LimelightListPath} on the robot",
-                    [], "{destination}/limelight/{limelight}/{recording}/ (video.avi, manifest.jsonl, bootlog.txt.gz)")
+                    [], "{destination}/limelight/{limelight}/{recording}/ (video.avi, manifest.jsonl, bootlog.txt.gz)"),
+                new SourceInfo(LogSource.DriverStation, "Logs of the 2027 Driver Station, if it runs on this computer " +
+                                                        "(not on the robot), in " +
+                                                        $"{string.Join(" or ", DriverStationLogs.Directories)}. Only " +
+                                                        "included if asked.",
+                    [], "{destination}/driverstation/{name}")
             ]);
     }
 
@@ -284,20 +293,28 @@ internal sealed class McpLogServer(string? defaultHost)
         return $"{output.ToString().TrimEnd()}\n\nThis tlm executable: {TerminalCommand.CurrentPath}";
     }
 
-    private async Task<LogManager> ConnectAsync(string? host, CancellationToken ct)
+    private LogManager CreateManager(string? host)
     {
         if (string.IsNullOrWhiteSpace(host)) host = defaultHost ?? SettingsManager.Load().RobotHost;
-        LogManager? manager = null;
         try
         {
-            manager = new LogManager(host, Console.Error.WriteLine); // throws if the port is invalid
-            await manager.ConnectAsync(ct);
-            return manager;
+            return new LogManager(host, Console.Error.WriteLine);
         }
-        catch (Exception ex)
+        catch (ArgumentException ex) // invalid port
         {
-            manager?.Dispose();
-            if (ct.IsCancellationRequested) throw;
+            throw new McpException(ex.Message);
+        }
+    }
+
+    /// <summary>Connects to the robot if the sources need it, and lists the logs.</summary>
+    private static async Task<ListResult> ListAsync(LogManager manager, LogSource[]? sources, CancellationToken ct)
+    {
+        try
+        {
+            return await manager.ConnectAndListAsync(sources is { Length: > 0 } ? sources : LogSources.Default, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
             // Only the message of McpExceptions is sent to the client
             throw new McpException($"{ex.Message}. This computer must be on the robot's network and the robot turned on.");
         }
@@ -313,11 +330,6 @@ internal sealed class McpLogServer(string? defaultHost)
         {
             throw new McpException(ex.Message);
         }
-    }
-
-    private static IEnumerable<LogSource> SourcesOrAll(LogSource[]? sources)
-    {
-        return sources is { Length: > 0 } ? sources : Enum.GetValues<LogSource>();
     }
 
     /// <summary>

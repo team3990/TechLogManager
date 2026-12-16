@@ -42,6 +42,36 @@ public class LogFileNamesTests
         Assert.False(LogFileNames.TryParseWpilog(name, out _, out _));
     }
 
+    [Theory]
+    [InlineData("FIRST_DS_20261031_181312.wpilog", null)] // the only real format we have
+    [InlineData("FIRST_DS_FMS_ONHAM1_Q_27(0)_20261031_181312.wpilog", "ONHAM1 Qualification 27")]
+    [InlineData("FIRST_DS_20261031_181312_FMS_ONHAM1_Q_27(0).wpilog", "ONHAM1 Qualification 27")]
+    [InlineData("FIRST_DS_20261031_181312_FMS_ONHAM1_Q_27.wpilog", "ONHAM1 Qualification 27")]
+    [InlineData("FIRST_DS_20261031_181312_FMS_ONHAM1_Q27.wpilog", "ONHAM1 Qualification 27")]
+    [InlineData("FIRST_DS_20261031_181312_FMS_ONHAM1_2_27(1).wpilog", "ONHAM1 Qualification 27")]
+    [InlineData("FIRST_DS_20261031_181312_FMS_ONHAM1_Practice_3(0).wpilog", "ONHAM1 Practice 3")]
+    [InlineData("FIRST_DS_20261031_181312_FMS_my_event_Playoff_4(0).wpilog", "my_event Elimination 4")]
+    [InlineData("FIRST_DS_20261031_181312_FMS_ONHAM1_Test_1(0).wpilog", null)]
+    [InlineData("FIRST_DS_20261031_181312_FMS__0_0(0).wpilog", null)]
+    [InlineData("FIRST_DS_TIMED_ONHAM1_Q_27(0)_20261031_181312.wpilog", null)] // without FMS
+    [InlineData("FIRST_DS_20261031_181312_TIMED_ONHAM1_Q27.wpilog", null)]
+    public void DriverStation(string name, string? expected)
+    {
+        Assert.True(LogFileNames.TryParseDriverStation(name, out var date, out var match));
+        Assert.Equal(new DateTimeOffset(2026, 10, 31, 18, 13, 12, TimeSpan.Zero), date);
+        Assert.Equal(expected, match == null ? null : $"{match.Event} {match.Type} {match.Number}");
+        Assert.Equal(match, LogFileNames.FindMatch(name)); // for "tlm crop quals"
+    }
+
+    [Theory]
+    [InlineData("WPILIB_20261001_220632.wpilog")]
+    [InlineData("FIRST_DS_20269999_220632.wpilog")]
+    [InlineData("FIRST_DS_20261001_220632.hoot")]
+    public void DriverStation_InvalidNames(string name)
+    {
+        Assert.False(LogFileNames.TryParseDriverStation(name, out _, out _));
+    }
+
     [Fact]
     public void Wpilog_Temporary()
     {

@@ -1,12 +1,14 @@
 # TechLogManager
 
-Lists, downloads and deletes the logs of a 2027 FRC robot (Systemcore), and crops and merges `.wpilog` files:
+Lists, downloads and deletes the logs of a 2027 FRC robot (Systemcore) and of the Driver Station, and crops and merges
+`.wpilog` files:
 
-| Type      | What                                   | Where                                                         |
-|-----------|----------------------------------------|---------------------------------------------------------------|
-| wpilog    | WPILib data logs (`*.wpilog`)          | `/home/systemcore/logs` and `/U/logs` (USB stick) on the robot |
-| hoot      | CTRE logs (`*.hoot`)                   | same folders, one subfolder per session                       |
-| limelight | Limelight recordings (video, manifest) | each Limelight listed in `/home/systemcore/limelights.json`   |
+| Type          | What                                                  | Where                                                          |
+|---------------|-------------------------------------------------------|----------------------------------------------------------------|
+| wpilog        | WPILib data logs (`*.wpilog`)                         | `/home/systemcore/logs` and `/U/logs` (USB stick) on the robot |
+| hoot          | CTRE logs (`*.hoot`)                                  | same folders, one subfolder per session                        |
+| limelight     | Limelight recordings (video, manifest)                | each Limelight listed in `/home/systemcore/limelights.json`    |
+| driverstation | Logs of the 2027 Driver Station (`FIRST_DS_*.wpilog`) | the computer that runs the Driver Station                      |
 
 There is a desktop app (`TechLogManager`) and a command line version (`tlm`), which is also an
 [MCP server](#mcp-server-ai-agents) for AI agents.
@@ -44,6 +46,9 @@ window. **Update** downloads it, then it is installed when you close the app. **
 3. Download or delete logs, one by one, the selected ones, or all the visible ones. Downloads go to
    `{repo location}/{folder name}`. Deleting asks for confirmation, it cannot be undone.
 
+The Driver Station logs are hidden by default because there are many small ones: check **Driver Station logs** in the
+**Filter** menu to see them. They are found only if the Driver Station runs on this computer, even without the robot.
+
 ## Command line
 
 ```shell
@@ -51,6 +56,7 @@ tlm list                                  # every log, newest first
 tlm list --source wpilog,hoot --json      # only some types, as JSON
 tlm list --matches                        # only logs recorded during FMS matches
 tlm list --event BCVI                     # only logs of an event
+tlm list --source driverstation           # Driver Station logs of this computer (never included by default)
 tlm download --match BCVI_Q15 --all       # every log of a match (or just Q15, for any event)
 tlm download --latest 3 --source wpilog   # the 3 newest wpilogs
 tlm download WPILIB_20261005_184314.wpilog --dest ./logs
@@ -150,6 +156,7 @@ in AdvantageScope.
 ```
 {dest}/wpilog/WPILIB_20261005_184314.wpilog
 {dest}/hoot/2026-10-06_19-08-23.hoot
+{dest}/driverstation/FIRST_DS_20261216_183034.wpilog
 {dest}/limelight/{limelight}/{recording}/video.avi, manifest.jsonl, bootlog.txt.gz
 ```
 

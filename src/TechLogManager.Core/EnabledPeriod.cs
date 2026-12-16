@@ -13,6 +13,7 @@ internal sealed partial record EnabledPeriod(long Start, long? End)
     private const long MaxPause = 20_000_000;
 
     private const string ControlWordType = "struct:ControlWord";
+    private const string ControlDataType = "proto:mrc.proto.ProtobufControlData";
 
     // (enum {...}) type name(:bits)
     [GeneratedRegex(@"^(?:(?:enum\s*)?\{[^}]*\}\s*)?(?<type>\w+)\s+(?<name>\w+)\s*(?::\s*(?<bits>\d+))?$")]
@@ -63,6 +64,8 @@ internal sealed partial record EnabledPeriod(long Start, long? End)
             else if (type == "boolean" && name.EndsWith("/SystemStats/RSLState", StringComparison.Ordinal))
                 // DogLog before 2027. The light is on when the robot is disabled, and blinks when it is enabled
                 signals[record.Target] = new Signal(3, data => !ReadBoolean(data));
+            else if (type == ControlDataType)
+                signals[record.Target] = new Signal(4, ReadControlData); // log of the 2027 Driver Station
         }
 
         if (enabledBit is { } bit)
@@ -74,6 +77,58 @@ internal sealed partial record EnabledPeriod(long Start, long? End)
     private static bool? ReadBoolean(ReadOnlySpan<byte> data)
     {
         return data.Length == 1 ? data[0] != 0 : null;
+    }
+
+    /// <summary>
+    /// Reads bit 0 of the "ControlWord" field of a protobuf message, what the Driver Station sends to the robot:
+    /// https://github.com/wpilibsuite/FirstDriverStation-Public/blob/main/docs/LoggingKeys.md
+    /// </summary>
+    internal static bool? ReadControlData(ReadOnlySpan<byte> data)
+    {
+        const ulong controlWordKey = 5 << 3; // field 5, varint
+        var enabled = false; // a field that is 0 is not written
+        while (data.Length > 0)
+        {
+            if (ReadVarint(ref data) is not { } key) return null;
+            ulong? length = 0;
+            switch (key & 7)
+            {
+                case 0: // varint
+                    if (ReadVarint(ref data) is not { } value) return null;
+                    if (key == controlWordKey) enabled = (value & 1) != 0;
+                    break;
+                case 1:
+                    length = 8;
+                    break;
+                case 2: // string, bytes or message
+                    length = ReadVarint(ref data);
+                    break;
+                case 5:
+                    length = 4;
+                    break;
+                default:
+                    return null;
+            }
+
+            if (length is not { } skipped || skipped > (ulong)data.Length) return null;
+            data = data[(int)skipped..];
+        }
+
+        return enabled;
+    }
+
+    private static ulong? ReadVarint(ref ReadOnlySpan<byte> data)
+    {
+        ulong value = 0;
+        for (var i = 0; i < data.Length && i < 10; i++)
+        {
+            value |= (ulong)(data[i] & 0x7F) << (7 * i);
+            if ((data[i] & 0x80) != 0) continue;
+            data = data[(i + 1)..];
+            return value;
+        }
+
+        return null;
     }
 
     private static bool? ReadBit(ReadOnlySpan<byte> data, int bit)

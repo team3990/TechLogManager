@@ -49,6 +49,8 @@
                     <CheckBox Name="WpilogCheckbox" Content="WPILib logs (.wpilog)" IsChecked="True" />
                     <CheckBox Name="HootCheckbox" Content="CTRE logs (.hoot)" IsChecked="True" />
                     <CheckBox Name="LimelightCheckbox" Content="Limelight Recordings" IsChecked="True" />
+                    <CheckBox Name="DriverStationCheckbox" Content="Driver Station logs" IsChecked="True"
+                              ToolTip.Tip="Logs of the Driver Station of this computer. They are hidden by default, see the filter." />
                 </StackPanel>
             </StackPanel>
 
@@ -94,6 +96,8 @@
                             <CheckBox Name="WpilogFilterCheckbox" Content="WPILib logs (.wpilog)" IsChecked="True" />
                             <CheckBox Name="HootFilterCheckbox" Content="CTRE logs (.hoot)" IsChecked="True" />
                             <CheckBox Name="LimelightFilterCheckbox" Content="Limelight Recordings" IsChecked="True" />
+                            <!-- Many small logs: only shown if asked -->
+                            <CheckBox Name="DriverStationFilterCheckbox" Content="Driver Station logs" IsChecked="False" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>

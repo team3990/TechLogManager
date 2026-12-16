@@ -142,7 +142,16 @@ public static class WpilogEditor
         var active = before.Keys.ToHashSet();
         foreach (var record in log.Records())
         {
-            if (record.Timestamp < start || record.Timestamp > end) continue;
+            if (record.Timestamp > end) continue;
+            if (record.Timestamp < start)
+            {
+                // A Driver Station log begins with values that are older than their start records: keep them when the
+                // cropped log begins at the same time
+                if (record.Entry != 0 && !before.ContainsKey(record.Entry) && active.Contains(record.Entry))
+                    yield return record with { Timestamp = 0 };
+                continue;
+            }
+
             if (record.IsStart) active.Add(record.Target);
             else if (record.IsFinish ? !active.Remove(record.Target) : record.Entry != 0 && !active.Contains(record.Entry))
                 continue; // its start record is not in the cropped log

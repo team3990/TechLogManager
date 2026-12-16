@@ -112,7 +112,8 @@ public partial class MainWindow : Window
     /// <summary>Shows the discovered logs that match the filter. Selected logs stay selected.</summary>
     private void ApplyFilter()
     {
-        var sources = CheckedSources(WpilogFilterCheckbox, HootFilterCheckbox, LimelightFilterCheckbox);
+        var sources = CheckedSources(WpilogFilterCheckbox, HootFilterCheckbox, LimelightFilterCheckbox,
+            DriverStationFilterCheckbox);
 
         _logEntries.Clear();
         foreach (var log in _allLogEntries.Where(log => sources.Contains(log.Entry.Source))) _logEntries.Add(log);
@@ -120,12 +121,14 @@ public partial class MainWindow : Window
         UpdateLogCountDisplay();
     }
 
-    private static List<LogSource> CheckedSources(CheckBox wpilog, CheckBox hoot, CheckBox limelight)
+    private static List<LogSource> CheckedSources(CheckBox wpilog, CheckBox hoot, CheckBox limelight,
+        CheckBox driverStation)
     {
         var sources = new List<LogSource>();
         if (wpilog.IsChecked ?? false) sources.Add(LogSource.Wpilog);
         if (hoot.IsChecked ?? false) sources.Add(LogSource.Hoot);
         if (limelight.IsChecked ?? false) sources.Add(LogSource.Limelight);
+        if (driverStation.IsChecked ?? false) sources.Add(LogSource.DriverStation);
         return sources;
     }
 
@@ -137,7 +140,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var sources = CheckedSources(WpilogCheckbox, HootCheckbox, LimelightCheckbox);
+        var sources = CheckedSources(WpilogCheckbox, HootCheckbox, LimelightCheckbox, DriverStationCheckbox);
         if (sources.Count == 0)
         {
             await this.ShowMessageDialog("Error", "Please select at least one log type!");
@@ -157,9 +160,10 @@ public partial class MainWindow : Window
 
             Log($"Starting log discovery on {_logManager.Host}...");
 
+            ListResult result;
             try
             {
-                await _logManager.ConnectAsync();
+                result = await _logManager.ConnectAndListAsync(sources);
             }
             catch (Exception exception)
             {
@@ -169,7 +173,6 @@ public partial class MainWindow : Window
                 return;
             }
 
-            var result = await _logManager.ListAsync(sources);
             _allLogEntries.AddRange(result.Entries.Select(entry => new LogEntryViewModel(entry)));
             ApplyFilter();
 
@@ -212,7 +215,10 @@ public partial class MainWindow : Window
     {
         if (logs.Count == 0) return;
         var what = logs.Count == 1 ? logs[0].Name : $"{Display.Number(logs.Count)} logs";
-        if (!await this.ShowConfirmDialog("Delete logs", $"Delete {what} from the robot? This cannot be undone.",
+        var where = logs.All(l => l.Entry.Source.IsLocal()) ? "this computer"
+            : logs.Any(l => l.Entry.Source.IsLocal()) ? "the robot and this computer"
+            : "the robot";
+        if (!await this.ShowConfirmDialog("Delete logs", $"Delete {what} from {where}? This cannot be undone.",
                 "Delete"))
             return;
 
