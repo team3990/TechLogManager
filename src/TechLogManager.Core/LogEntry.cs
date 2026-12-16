@@ -6,7 +6,7 @@ namespace TechLogManager;
 /// <param name="RemotePath">Full SFTP path for robot logs, recording name for Limelight.</param>
 /// <param name="Date">When the log was started, if it could be determined.</param>
 /// <param name="Size">Size in bytes, if known.</param>
-/// <param name="Match">Match info parsed from the file name, if the log was recorded on the FMS.</param>
+/// <param name="Match">Match info found in the file or folder name, if the log was recorded on the FMS.</param>
 /// <param name="Device">Limelight host name (Limelight only).</param>
 public sealed record LogEntry(
     LogSource Source,

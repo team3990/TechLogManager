@@ -12,7 +12,8 @@ not reuse its `DownloadAll` helpers: the hoot one deletes the logs, the Driver S
 TechLogManager.slnx
 src/TechLogManager.Core/      all the logic, no UI dependency
   LogManager.cs               facade used by the GUI, the CLI and the MCP server: Connect, List, Download, Delete
-  LogSelection.cs             names / matches / latest selection, shared by the CLI and the MCP server
+  LogSelection.cs             names / filter / latest selection, shared by the CLI and the MCP server
+  LogFilter.cs                matches only / event / match filter (e.g. Q15 or BCVI_Q15), used by LogSelection
   RobotConnection.cs          SFTP (SSH.NET) to the Systemcore, user/password systemcore/systemcore
   RobotLogs.cs                .wpilog and .hoot files in /home/systemcore/logs and /U/logs
   Limelight.cs                Limelight recordings over HTTP (port 5807)
@@ -23,7 +24,7 @@ src/TechLogManager.Core/      all the logic, no UI dependency
 src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow); Utils.cs has GUI-only helpers
 src/TechLogManager.Cli/       System.CommandLine CLI, assembly name "tlm"
   McpLogServer.cs             MCP server over stdio ('tlm mcp', ModelContextProtocol.Core package)
-tests/TechLogManager.Core.Tests/  xunit.v3 tests (file name parsing, unique names, selection, Limelight with a fake HTTP handler)
+tests/TechLogManager.Core.Tests/  xunit.v3 tests (file name parsing, unique names, selection and filter, Limelight with a fake HTTP handler)
 tests/TechLogManager.Cli.Tests/   MCP server tests, with a real MCP client over in-memory pipes
 global.json                   makes `dotnet test` use Microsoft.Testing.Platform (required by xunit.v3)
 logsSample/                   real sample logs, NOT committed (gitignored); used by a test if present
@@ -41,14 +42,20 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 
 - **wpilog**: WPILib `DataLogManager`, names are `WPILIB_yyyyMMdd_HHmmss.wpilog`, or
   `WPILIB_yyyyMMdd_HHmmss_{event}_{P|Q|E}{match}.wpilog` when the FMS is connected. The date is **UTC**.
-  `WPILIB_TBD_*.wpilog` files (DS not connected yet / still recording) are skipped.
+  `WPILIB_TBD_*.wpilog` files (DS not connected yet / still recording) are skipped. Before 2027 the prefix was `FRC_`,
+  it is accepted too.
 - **hoot**: CTRE, `{session start}/yyyy-MM-dd_HH-mm-ss.hoot` (one subfolder per session). The date is the robot's
   **local time**; it is parsed with this computer's time zone. The file header also has the UTC Unix time at
   offset 0x48 (undocumented, used only by a test to check the parsing).
+  During a match, CTRE puts the event and match at the start of the file name and names the session folder after the
+  match (on Systemcore since Phoenix 26.70.0-alpha-2, see https://api.ctr-electronics.com/changelog). The exact
+  separators are not documented and we have no real sample yet, so the date is accepted anywhere in the name.
 - **limelight**: the robot code writes the Limelight names to `/home/systemcore/limelights.json`
   (JSON array of host names without `.local`). Endpoints on `http://{name}.local:5807`: `GET /videolist`,
   `GET /recording/{name}.avi` (+ `_manifest.jsonl`, `_bootlog.txt.gz`), `DELETE /delete-video?name={name}.avi`.
   These are undocumented: the delete endpoint has not been tested on a real Limelight.
+- **Match info**: `LogFileNames.FindMatch` looks for `{EVENT}_{P|Q|E}{number}` in the file name, then in its folders (up to
+  the log folder), for every log type. Only upper case events with a letter, to avoid false positives (`test_P1`, dates).
 - Dates in `LogEntry` are UTC `DateTimeOffset`s (file modification time if the name has no date); displayed in local time.
 - If a log type (or a single Limelight) fails to list, the others are still listed (`ListResult.Errors`).
 - `LogEntry.Name` is unique (it selects logs in the CLI and is the local file name): `LogManager.MakeNamesUnique` adds
@@ -89,6 +96,7 @@ Exit codes: 0 ok, 1 failure, 2 invalid usage (nothing selected, unknown name, `d
 ```shell
 tlm list --json                                # what is on the robot, newest first
 tlm list --matches --source wpilog --json      # FMS match logs only
+tlm list --match BCVI_Q15 --json               # every log of a match (--event BCVI for an event)
 tlm download --latest 2 --source wpilog --dest <dir> --json   # prints the local paths
 tlm download <name> <name> --dest <dir>
 ```

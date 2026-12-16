@@ -60,7 +60,8 @@ public sealed class Limelight : IDisposable
                              ?? [];
                 log($"Found {videos.Count} recording(s) on {limelight}");
                 entries.AddRange(videos.Select(video => new LogEntry(LogSource.Limelight,
-                    $"{limelight}_{video.name}", video.name, null, video.size, Device: limelight)));
+                    $"{limelight}_{video.name}", video.name, null, video.size,
+                        LogFileNames.FindMatch(video.name), limelight)));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested) // HttpClient timeouts are OperationCanceledExceptions
             {

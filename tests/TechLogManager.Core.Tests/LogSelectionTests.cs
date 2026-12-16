@@ -24,7 +24,7 @@ public class LogSelectionTests
     [Fact]
     public void Select_AppliesLatestAfterMatches()
     {
-        var selected = LogSelection.Select(Entries, matchesOnly: true, latest: 1);
+        var selected = LogSelection.Select(Entries, filter: LogFilter.Create(true), latest: 1);
         Assert.Equal(["b.wpilog"], selected.Select(e => e.Name));
     }
 

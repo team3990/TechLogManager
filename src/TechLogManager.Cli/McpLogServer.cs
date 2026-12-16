@@ -28,6 +28,11 @@ internal sealed class McpLogServer(string? defaultHost)
     private const string SourcesDescription =
         "Log types to include (default: all). Without limelight, there is no 10 s wait for each Limelight that is off.";
 
+    private const string EventDescription = "Only include logs of this event, e.g. BCVI";
+
+    private const string MatchDescription =
+        "Only include logs of this match, e.g. Q15 or BCVI_Q15 (P = practice, Q = qualification, E = elimination)";
+
     private static readonly JsonSerializerOptions Json = CreateJsonOptions();
 
     private static readonly string Version =
@@ -89,22 +94,27 @@ internal sealed class McpLogServer(string? defaultHost)
         LogSource[]? sources = null,
         [Description("Only include logs recorded during an FMS match")]
         bool matchesOnly = false,
+        [Description(EventDescription)]
+        string? eventName = null,
+        [Description(MatchDescription)]
+        string? match = null,
         [Description("Only the N newest logs")]
         int? latest = null,
         [Description("Robot address, 'host' or 'host:port' (default: see get_info)")]
         string? host = null,
         CancellationToken ct = default)
     {
+        var filter = CreateFilter(matchesOnly, eventName, match);
         using var manager = await ConnectAsync(host, ct);
         var result = await manager.ListAsync(SourcesOrAll(sources), ct);
-        var logs = LogSelection.Select(result.Entries, matchesOnly: matchesOnly, latest: latest);
+        var logs = LogSelection.Select(result.Entries, filter: filter, latest: latest);
         return new LogList(manager.Host, logs.Count, logs.Sum(l => l.Size ?? 0), logs, result.Errors);
     }
 
     [Description("Downloads logs from the robot to this computer and returns the local paths. Select the logs with " +
-                 "'names', 'latest' or 'all'; 'sources' and 'matchesOnly' narrow the selection. A log that fails has " +
-                 "an 'error' and does not stop the others. Large logs can take minutes. Nothing is deleted from " +
-                 "the robot.")]
+                 "'names', 'latest' or 'all'; the other filters narrow the selection (e.g. match=BCVI_Q15 and " +
+                 "all=true for every log of a match). A log that fails has an 'error' and does not stop " +
+                 "the others. Large logs can take minutes. Nothing is deleted from the robot.")]
     private async Task<DownloadReport> DownloadLogsAsync(
         IProgress<ProgressNotificationValue> progress,
         [Description("Names of the logs to download, as returned by list_logs")]
@@ -117,6 +127,10 @@ internal sealed class McpLogServer(string? defaultHost)
         LogSource[]? sources = null,
         [Description("Only include logs recorded during an FMS match")]
         bool matchesOnly = false,
+        [Description(EventDescription)]
+        string? eventName = null,
+        [Description(MatchDescription)]
+        string? match = null,
         [Description("Absolute path of the destination folder, created if needed (default: a new dated folder in the " +
                      "repository location, see get_info)")]
         string? destination = null,
@@ -135,13 +149,14 @@ internal sealed class McpLogServer(string? defaultHost)
         else if (!Path.IsPathFullyQualified(destination))
             throw new McpException($"'destination' must be an absolute path, got '{destination}'");
 
+        var filter = CreateFilter(matchesOnly, eventName, match);
         using var manager = await ConnectAsync(host, ct);
         var listed = await manager.ListAsync(SourcesOrAll(sources), ct);
 
         List<LogEntry> selected;
         try
         {
-            selected = LogSelection.Select(listed.Entries, names, matchesOnly, latest);
+            selected = LogSelection.Select(listed.Entries, names, filter, latest);
         }
         catch (ArgumentException ex)
         {
@@ -215,6 +230,18 @@ internal sealed class McpLogServer(string? defaultHost)
             if (ct.IsCancellationRequested) throw;
             // Only the message of McpExceptions is sent to the client
             throw new McpException($"{ex.Message}. This computer must be on the robot's network and the robot turned on.");
+        }
+    }
+
+    private static LogFilter CreateFilter(bool matchesOnly, string? eventName, string? match)
+    {
+        try
+        {
+            return LogFilter.Create(matchesOnly, eventName, match);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new McpException(ex.Message);
         }
     }
 

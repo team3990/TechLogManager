@@ -11,6 +11,7 @@ public class LogFileNamesTests
     [InlineData("WPILIB_20261002_001852.wpilog", "2026-10-02T00:18:52Z")]
     [InlineData("WPILIB_20261005_183841.wpilog", "2026-10-05T18:38:41Z")]
     [InlineData("WPILIB_20261005_184314.wpilog", "2026-10-05T18:43:14Z")]
+    [InlineData("FRC_20240314_153000.wpilog", "2024-03-14T15:30:00Z")] // before 2027
     public void Wpilog_DateIsUtc(string name, string expected)
     {
         Assert.True(LogFileNames.TryParseWpilog(name, out var date, out var match));
@@ -21,6 +22,8 @@ public class LogFileNamesTests
 
     [Theory]
     [InlineData("WPILIB_20270314_153000_QCMO_Q12.wpilog", "QCMO", MatchType.Qualification, 12)]
+    [InlineData("FRC_20270314_153000_BCVI_Q15.wpilog", "BCVI", MatchType.Qualification, 15)]
+    [InlineData("WPILIB_20270314_153000_ONHAM1_E4.wpilog", "ONHAM1", MatchType.Elimination, 4)]
     [InlineData("WPILIB_20270314_153000_QCMO_P3.wpilog", "QCMO", MatchType.Practice, 3)]
     [InlineData("WPILIB_20270314_153000_my_event_E7.wpilog", "my_event", MatchType.Elimination, 7)]
     public void Wpilog_MatchInfo(string name, string eventName, MatchType type, int number)
@@ -32,7 +35,6 @@ public class LogFileNamesTests
 
     [Theory]
     [InlineData("WPILIB_TBD_a1b2c3d4.wpilog")]
-    [InlineData("FRC_20240314_153000.wpilog")]
     [InlineData("WPILIB_20261001_220632.hoot")]
     [InlineData("akit_24-03-14_15-30-00.wpilog")]
     public void Wpilog_InvalidNames(string name)
@@ -44,7 +46,32 @@ public class LogFileNamesTests
     public void Wpilog_Temporary()
     {
         Assert.True(LogFileNames.IsTemporaryWpilog("WPILIB_TBD_a1b2c3d4.wpilog"));
+        Assert.True(LogFileNames.IsTemporaryWpilog("FRC_TBD_a1b2c3d4.wpilog"));
         Assert.False(LogFileNames.IsTemporaryWpilog("WPILIB_20261001_220632.wpilog"));
+    }
+
+    [Theory]
+    [InlineData("/BCVI_Q15_2026-03-06_14-33-03/BCVI_Q15_rio_2026-03-06_14-33-08.hoot", "BCVI", 15)]
+    [InlineData("/BCVI_Q15_2026-03-06_14-33-03/2026-03-06_14-33-08.hoot", "BCVI", 15)] // folder only
+    [InlineData("/BCVI_Q15/BCVI_Q16.hoot", "BCVI", 16)] // the file name wins
+    [InlineData("/2026-03-06/BCVI-Q15.hoot", "BCVI", 15)]
+    [InlineData("rec_ONHAM1_Q27", "ONHAM1", 27)]
+    public void FindMatch_InFileOrFolderName(string path, string eventName, int number)
+    {
+        Assert.Equal(new MatchInfo(eventName, MatchType.Qualification, number), LogFileNames.FindMatch(path));
+    }
+
+    [Theory]
+    [InlineData("/2026-10-06_19-08-18/2026-10-06_19-08-23.hoot")]
+    [InlineData("/WPILIB_20261005_183841.wpilog")]
+    [InlineData("/20261005_Q15.hoot")] // a date is not an event
+    [InlineData("/BCVI_Q15b.hoot")]
+    [InlineData("/BCVI_Q.hoot")]
+    [InlineData("/test_P1.hoot")]
+    [InlineData("/vancouver-quals.wpilog")]
+    public void FindMatch_None(string path)
+    {
+        Assert.Null(LogFileNames.FindMatch(path));
     }
 
     // Expected values come from the UTC timestamp in each sample file's header
@@ -54,6 +81,7 @@ public class LogFileNamesTests
     [InlineData("2026-10-07_13-18-45.hoot", "2026-10-07T17:18:45Z")]
     [InlineData("2026-10-07_13-19-42.hoot", "2026-10-07T17:19:42Z")]
     [InlineData("2027-01-15_10-00-00.hoot", "2027-01-15T15:00:00Z")] // winter: UTC-5
+    [InlineData("BCVI_Q15_rio_2027-01-15_10-00-00.hoot", "2027-01-15T15:00:00Z")]
     public void Hoot_DateIsRobotLocalTime(string name, string expected)
     {
         Assert.True(LogFileNames.TryParseHoot(name, out var date, RobotTimeZone));

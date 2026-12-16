@@ -5,13 +5,13 @@ public static class LogSelection
 {
     /// <param name="entries">The listed logs, newest first.</param>
     /// <param name="names">Only the logs with these names, or every log if null or empty.</param>
-    /// <param name="matchesOnly">Only the logs recorded during an FMS match.</param>
+    /// <param name="filter">Only the logs included by this filter.</param>
     /// <param name="latest">Only the N first logs of the selection.</param>
     /// <exception cref="ArgumentException">A name is not in the (filtered) listing.</exception>
     public static List<LogEntry> Select(IEnumerable<LogEntry> entries, IReadOnlyCollection<string>? names = null,
-        bool matchesOnly = false, int? latest = null)
+        LogFilter? filter = null, int? latest = null)
     {
-        var selected = entries.Where(e => !matchesOnly || e.Match != null).ToList();
+        var selected = entries.Where(e => filter == null || filter.Includes(e)).ToList();
 
         if (names is { Count: > 0 })
         {

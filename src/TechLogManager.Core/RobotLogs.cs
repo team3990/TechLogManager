@@ -32,14 +32,14 @@ public static class RobotLogs
                     continue;
                 }
 
-                entries.Add(CreateEntry(source, file));
+                entries.Add(CreateEntry(source, file, directory));
             }
         }
 
         return entries;
     }
 
-    private static LogEntry CreateEntry(LogSource source, RemoteFile file)
+    private static LogEntry CreateEntry(LogSource source, RemoteFile file, string logDirectory)
     {
         DateTimeOffset? date = null;
         MatchInfo? match = null;
@@ -53,6 +53,9 @@ public static class RobotLogs
                 date = hootDate.ToUniversalTime();
                 break;
         }
+
+        // Also look in the folder names: CTRE names the folder of a session after the match
+        match ??= LogFileNames.FindMatch(file.FullName[logDirectory.Length..]);
 
         // Fall back to the modification time when the name has no date in it
         date ??= new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero);

@@ -3,23 +3,34 @@ using System.Text.RegularExpressions;
 
 namespace TechLogManager;
 
-/// <summary>Parses dates and match info out of log file names.</summary>
+/// <summary>Parses dates and match info out of log file and folder names.</summary>
 public static partial class LogFileNames
 {
-    /// <summary>Prefix of WPILib logs that have not been renamed yet (DS never connected, or still recording).</summary>
-    public const string TemporaryWpilogPrefix = "WPILIB_TBD_";
+    // WPILib logs that have not been renamed yet (DS never connected, or still recording)
+    [GeneratedRegex("^(?:WPILIB|FRC)_TBD_")]
+    private static partial Regex TemporaryWpilogRegex();
 
     // WPILib DataLogManager: WPILIB_yyyyMMdd_HHmmss.wpilog or WPILIB_yyyyMMdd_HHmmss_{event}_{P|Q|E}{match}.wpilog (UTC)
-    [GeneratedRegex(@"^WPILIB_(?<date>\d{8}_\d{6})(?:_(?<event>.+)_(?<type>[PQE])(?<num>\d+))?\.wpilog$")]
+    // The prefix was FRC before 2027
+    [GeneratedRegex(@"^(?:WPILIB|FRC)_(?<date>\d{8}_\d{6})(?:_(?<event>.+)_(?<type>[PQE])(?<num>\d{1,4}))?\.wpilog$")]
     private static partial Regex WpilogRegex();
 
-    // CTRE: yyyy-MM-dd_HH-mm-ss.hoot (robot local time)
-    [GeneratedRegex(@"^(?<date>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})\.hoot$")]
+    // CTRE: yyyy-MM-dd_HH-mm-ss.hoot (robot local time), with the event and match before the date during a match
+    [GeneratedRegex(@"(?<!\d)(?<date>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(?!\d).*\.hoot$")]
     private static partial Regex HootRegex();
+
+    // {event}_{P|Q|E}{match} anywhere in a name. FMS event codes are upper case and have at least one letter (so a date
+    // is not an event), which avoids most false positives such as "test_P1".
+    [GeneratedRegex("(?<![A-Za-z0-9])(?<event>[A-Z0-9]*[A-Z][A-Z0-9]*)[_-](?<type>[PQE])(?<num>[0-9]{1,4})(?![A-Za-z0-9])")]
+    private static partial Regex MatchInNameRegex();
+
+    // Typed by the user: Q15 or BCVI_Q15
+    [GeneratedRegex("^(?:(?<event>.+)[_ -])?(?<type>[PQE])(?<num>[0-9]{1,4})$", RegexOptions.IgnoreCase)]
+    private static partial Regex MatchRegex();
 
     public static bool IsTemporaryWpilog(string fileName)
     {
-        return fileName.StartsWith(TemporaryWpilogPrefix, StringComparison.Ordinal);
+        return TemporaryWpilogRegex().IsMatch(fileName);
     }
 
     /// <summary>Parses a WPILib log name. The date in the name is UTC.</summary>
@@ -37,17 +48,50 @@ public static partial class LogFileNames
         date = new DateTimeOffset(utc, TimeSpan.Zero);
 
         if (m.Groups["event"].Success)
-        {
-            var type = m.Groups["type"].Value switch
-            {
-                "P" => MatchType.Practice,
-                "Q" => MatchType.Qualification,
-                _ => MatchType.Elimination
-            };
-            match = new MatchInfo(m.Groups["event"].Value, type, int.Parse(m.Groups["num"].Value));
-        }
+            match = new MatchInfo(m.Groups["event"].Value, ParseType(m), ParseNumber(m));
 
         return true;
+    }
+
+    /// <summary>
+    /// Looks for "{event}_{P|Q|E}{match}" (e.g. BCVI_Q15) in the file name, then in the folders that contain it, from the
+    /// closest one.
+    /// </summary>
+    /// <param name="path">Path with '/' separators, relative to the folder of the logs.</param>
+    public static MatchInfo? FindMatch(string path)
+    {
+        foreach (var name in path.Split('/').Reverse())
+        {
+            var m = MatchInNameRegex().Match(name);
+            if (m.Success) return new MatchInfo(m.Groups["event"].Value, ParseType(m), ParseNumber(m));
+        }
+
+        return null;
+    }
+
+    /// <summary>Parses a match typed by the user: "Q15" (no event) or "BCVI_Q15". The case is ignored.</summary>
+    public static bool TryParseMatch(string text, out string? eventName, out MatchType type, out int number)
+    {
+        var m = MatchRegex().Match(text);
+        eventName = m.Groups["event"].Success ? m.Groups["event"].Value : null;
+        type = m.Success ? ParseType(m) : default;
+        number = m.Success ? ParseNumber(m) : 0;
+        return m.Success;
+    }
+
+    private static MatchType ParseType(Match m)
+    {
+        return m.Groups["type"].Value.ToUpperInvariant() switch
+        {
+            "P" => MatchType.Practice,
+            "Q" => MatchType.Qualification,
+            _ => MatchType.Elimination
+        };
+    }
+
+    private static int ParseNumber(Match m)
+    {
+        return int.Parse(m.Groups["num"].Value, CultureInfo.InvariantCulture);
     }
 
     /// <summary>

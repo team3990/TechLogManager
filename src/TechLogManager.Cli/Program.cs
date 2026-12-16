@@ -44,6 +44,17 @@ internal static class Program
         Description = "Only include logs recorded during an FMS match"
     };
 
+    private static readonly Option<string?> EventOption = new("--event")
+    {
+        Description = "Only include logs of this event, e.g. BCVI"
+    };
+
+    private static readonly Option<string?> MatchOption = new("--match")
+    {
+        Description = "Only include logs of this match, e.g. Q15 or BCVI_Q15 (P = practice, Q = qualification, " +
+                      "E = elimination)"
+    };
+
     private static readonly Option<int?> LatestOption = new("--latest", "-n")
     {
         Description = "Only the N newest logs"
@@ -69,7 +80,7 @@ internal static class Program
     {
         var listCommand = new Command("list", "List the logs on the robot (newest first)")
         {
-            SourceOption, MatchesOption, LatestOption
+            SourceOption, MatchesOption, EventOption, MatchOption, LatestOption
         };
         listCommand.SetAction((result, ct) => RunAsync(result, ct, ListAsync));
 
@@ -79,7 +90,7 @@ internal static class Program
         };
         var downloadCommand = new Command("download", "Download logs")
         {
-            NamesArgument, SourceOption, MatchesOption, LatestOption, AllOption, destOption
+            NamesArgument, SourceOption, MatchesOption, EventOption, MatchOption, LatestOption, AllOption, destOption
         };
         downloadCommand.SetAction((result, ct) =>
             RunAsync(result, ct, (manager, entries, json, token) =>
@@ -91,7 +102,7 @@ internal static class Program
         };
         var deleteCommand = new Command("delete", "Delete logs from the robot / Limelights")
         {
-            NamesArgument, SourceOption, MatchesOption, LatestOption, AllOption, yesOption
+            NamesArgument, SourceOption, MatchesOption, EventOption, MatchOption, LatestOption, AllOption, yesOption
         };
         deleteCommand.SetAction((result, ct) =>
             RunAsync(result, ct, (manager, entries, json, token) =>
@@ -116,9 +127,12 @@ internal static class Program
         var json = result.GetValue(JsonOption);
 
         List<LogSource> sources;
+        LogFilter filter;
         try
         {
             sources = ParseSources(result.GetValue(SourceOption));
+            filter = LogFilter.Create(result.GetValue(MatchesOption), result.GetValue(EventOption),
+                result.GetValue(MatchOption));
         }
         catch (ArgumentException ex)
         {
@@ -152,7 +166,7 @@ internal static class Program
         List<LogEntry> selected;
         try
         {
-            selected = LogSelection.Select(listResult.Entries, names, result.GetValue(MatchesOption), latest);
+            selected = LogSelection.Select(listResult.Entries, names, filter, latest);
         }
         catch (ArgumentException ex)
         {

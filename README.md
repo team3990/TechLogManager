@@ -4,7 +4,7 @@ Lists, downloads and deletes the logs of a 2027 FRC robot (Systemcore):
 
 | Type      | What                                   | Where                                                         |
 |-----------|----------------------------------------|---------------------------------------------------------------|
-| wpilog    | WPILib data logs (`WPILIB_*.wpilog`)   | `/home/systemcore/logs` and `/U/logs` (USB stick) on the robot |
+| wpilog    | WPILib data logs (`*.wpilog`)          | `/home/systemcore/logs` and `/U/logs` (USB stick) on the robot |
 | hoot      | CTRE logs (`*.hoot`)                   | same folders, one subfolder per session                       |
 | limelight | Limelight recordings (video, manifest) | each Limelight listed in `/home/systemcore/limelights.json`   |
 
@@ -30,11 +30,16 @@ and download the GUI or CLI artifact for your OS.
 tlm list                                  # every log, newest first
 tlm list --source wpilog,hoot --json      # only some types, as JSON
 tlm list --matches                        # only logs recorded during FMS matches
+tlm list --event BCVI                     # only logs of an event
+tlm download --match BCVI_Q15 --all       # every log of a match (or just Q15, for any event)
 tlm download --latest 3 --source wpilog   # the 3 newest wpilogs
 tlm download WPILIB_20261005_184314.wpilog --dest ./logs
 tlm delete --all --source hoot            # prints what would be deleted
 tlm delete --all --source hoot --yes      # actually deletes
 ```
+
+The match is found in the name of the log or of the folder that contains it (`{event}_{P|Q|E}{number}`, for practice,
+qualification and elimination matches).
 
 Common options: `--host` (robot address), `--json`. Run `tlm --help` or `tlm <command> --help` for everything.
 
@@ -67,7 +72,7 @@ For the clients configured with a JSON file:
 
 | Tool            | What it does                                                                              |
 |-----------------|-------------------------------------------------------------------------------------------|
-| `list_logs`     | Lists the logs (size, date, match, location), filtered by type, matches only, N newest     |
+| `list_logs`     | Lists the logs (size, date, match, location), filtered by type, event, match, N newest     |
 | `download_logs` | Downloads logs by name, the N newest, or all, with the same filters; returns the paths     |
 | `get_info`      | Settings, log types, where they are on the robot and how downloaded files are organized    |
 | `get_cli_help`  | Help of the `tlm` command line tool                                                       |
