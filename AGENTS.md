@@ -152,6 +152,9 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   temporary folder: `/tmp` can be in memory) and then zipped. If some downloads fail, the zip has the others and the dialog
   says so. The zip is organized like the downloads. In its entries, `LogEntry.RemotePath` is a local path.
 - In a radio button group, `IsCheckedChanged` of the new button comes before the old one is unchecked.
+- **Folder name**: a date chosen by the app is replaced at each discovery, a name typed by the user never is. It is
+  applied when the user is done (Enter, Apply button, focus lost), never while typing. The icon in the text box tells if
+  it is applied, and a refused name blocks the downloads instead of using another folder.
 - Deleting always asks for confirmation.
 - Opening the settings must not close the connection (the discovered logs still need it).
 

@@ -44,7 +44,9 @@ window. **Update** downloads it, then it is installed when you close the app. **
    (default `robot.local`, `172.26.0.1` over USB on Windows).
 2. Pick the log types and click **Discover Logs**.
 3. Download or delete logs, one by one, the selected ones, or all the visible ones. Downloads go to
-   `{repo location}/{folder name}`. Deleting asks for confirmation, it cannot be undone.
+   `{repo location}/{folder name}`. The folder name is the date and time of the last discovery, unless you type your own:
+   press Enter or click **Apply**, and the icon beside it becomes a green check mark. **Update** (or an empty name) goes
+   back to the current date and time. Deleting asks for confirmation, it cannot be undone.
 
 The Driver Station logs are hidden by default because there are many small ones: check **Driver Station logs** in the
 **Filter** menu to see them. They are found only if the Driver Station runs on this computer, even without the robot.

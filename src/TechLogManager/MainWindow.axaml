@@ -33,7 +33,12 @@
 
                     <!-- Path Selection -->
                     <StackPanel Grid.Row="2">
-                        <TextBlock Text="Folder name" FontSize="18" FontWeight="Bold" HorizontalAlignment="Left" />
+                        <Grid ColumnDefinitions="*,Auto" Width="200" HorizontalAlignment="Left">
+                            <TextBlock Text="Folder name" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
+                            <!-- Not focusable: a click must not apply the name (LostFocus) before its own action -->
+                            <Button Name="FolderNameButton" Grid.Column="1" Content="Update" FontSize="12" Padding="8,3"
+                                    Focusable="False" Click="FolderNameButton_Click" />
+                        </Grid>
                         <TextBox Name="DestinationFolderTextBox"
                                  Width="200"
                                  Height="40"
@@ -41,7 +46,17 @@
                                  FontSize="16"
                                  HorizontalAlignment="Left"
                                  TextAlignment="Center"
-                                 TextChanged="DestinationFolderTextBox_TextChanged" />
+                                 TextChanged="DestinationFolderTextBox_TextChanged"
+                                 LostFocus="DestinationFolderTextBox_LostFocus"
+                                 KeyDown="DestinationFolderTextBox_KeyDown">
+                            <TextBox.InnerRightContent>
+                                <!-- Background: shows the tooltip between the lines of the icon too -->
+                                <Border Name="FolderNameStatus" Background="Transparent" Padding="4,0,8,0">
+                                    <TextBlock Name="FolderNameStatusIcon" FontSize="16" FontWeight="Bold"
+                                               VerticalAlignment="Center" />
+                                </Border>
+                            </TextBox.InnerRightContent>
+                        </TextBox>
                         <TextBlock Name="DestinationFolderText" Width="180" Text="" TextWrapping="Wrap" FontSize="14" />
                     </StackPanel>
 
