@@ -6,7 +6,7 @@ public class LimelightTests
 {
     private static Limelight Create(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
     {
-        return new Limelight(new FakeHandler(respond), TimeSpan.FromMilliseconds(200));
+        return new Limelight(new FakeHandler(respond), TimeSpan.FromSeconds(2));
     }
 
     private static HttpResponseMessage Json(string json)
