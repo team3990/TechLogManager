@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Avalonia;
 using Velopack;
 
@@ -11,13 +12,28 @@ internal sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
-        // First: when Velopack runs the app during an installation, this exits without opening the window
-        VelopackApp.Build().Run();
+        // First: does not return if 'tlm' was run instead of the GUI (Linux)
+        TerminalCommand.RunIfRequested(args);
+
+        // When Velopack runs the app during an installation, this exits without opening the window
+        var velopack = VelopackApp.Build();
+        if (OperatingSystem.IsWindows()) AddWindowsHooks(velopack);
+        velopack.Run();
+
+        TerminalCommand.Link(Utils.Log);
 
         BuildAvaloniaApp()
             .StartWithClassicDesktopLifetime(args);
 
         App.Updater.InstallOnExit();
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void AddWindowsHooks(VelopackApp velopack)
+    {
+        velopack
+            .OnAfterInstallFastCallback(_ => TerminalCommand.AddToWindowsPath())
+            .OnBeforeUninstallFastCallback(_ => TerminalCommand.RemoveFromWindowsPath());
     }
 
     // Avalonia configuration, don't remove; also used by visual designer.

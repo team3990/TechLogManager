@@ -66,8 +66,6 @@ jobs:
       - name: Publish CLI
         run: dotnet publish src/TechLogManager.Cli -c Release -r ${{ matrix.runtime }} --self-contained -p:Version="$VERSION" -o publish/tlm
       - name: Put tlm with the app
-        # On Linux, the programs inside an AppImage cannot be run directly: tlm is a separate download
-        if: runner.os != 'Linux'
         run: cp -R publish/tlm/. publish/app/
 
       - name: Install the Apple certificates
@@ -126,7 +124,10 @@ jobs:
             fi
           fi
           main_exe=TechLogManager
-          if [ "$RUNNER_OS" = Windows ]; then main_exe=TechLogManager.exe; fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            main_exe=TechLogManager.exe
+            options+=(--shortcuts "Desktop,StartMenuRoot")
+          fi
 
           dotnet tool install --tool-path vpk vpk --version "$VPK_VERSION"
           vpk/vpk pack --packId TechLogManager --packTitle "Tech Log Manager" --packAuthors "FRC Team 3990" \
@@ -134,7 +135,7 @@ jobs:
             --runtime ${{ matrix.runtime }} --channel ${{ matrix.channel }} --delta None --outputDir releases \
             ${options[@]+"${options[@]}"}
           rm -f releases/assets.*.json releases/RELEASES* # for other ways to publish
-      - name: Pack tlm for Linux
+      - name: Pack tlm for Linux, for computers without the app
         if: runner.os == 'Linux'
         run: tar -czf releases/tlm-linux-x64.tar.gz -C publish tlm
       - name: Delete the certificates

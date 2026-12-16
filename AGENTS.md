@@ -20,6 +20,8 @@ src/TechLogManager.Core/      all the logic, no UI dependency
   LogFilter.cs                matches only / event / match filter (e.g. Q15 or BCVI_Q15), used by LogSelection
   RobotConnection.cs          SFTP (SSH.NET) to the Systemcore, user/password systemcore/systemcore
   RobotCommands.cs            commands on the robot: deletes many files at once, compresses downloads
+  TerminalCommand.cs          makes the installed tlm available in the terminals (PATH or link)
+  ShellProfiles.cs            adds ~/.local/bin to the PATH of the shells (Linux, macOS)
   RobotLogs.cs                .wpilog and .hoot files in /home/systemcore/logs and /U/logs
   Limelight.cs                Limelight recordings over HTTP (port 5807)
   LogFileNames.cs             dates / match info parsed from file names
@@ -124,8 +126,8 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - If the app is killed between the download and the installation, Velopack installs the update at the next start.
 - `UpdateManager.IsInstalled` is false when run from an IDE or `dotnet run`: there is no popup.
 - macOS is Apple silicon only (`osx-arm64`): Intel Macs are not supported, do not add `osx-x64` back.
-- `tlm` is in the Windows and macOS packages (same folder, so both must use the same versions of shared packages). It
-  cannot be run from inside an AppImage, so it is a separate download on Linux.
+- Windows shortcuts (Start menu and desktop) are made by Velopack: `--shortcuts` in the release workflow.
+- `tlm` is in every package (same folder as the GUI, so both must use the same versions of shared packages).
 - `VPK_VERSION` in the workflow must be the version of the Velopack package. Never change the `--packId`, the channels
   or the macOS `--bundleId`: the installed apps would not find their updates any more.
 
@@ -148,6 +150,23 @@ python3 -m http.server 8391 --bind 127.0.0.1 --directory /tmp/tlmtest/3.1.0   # 
 
 The downloaded updates are cached (`/var/tmp/velopack` on Linux, `~/Library/Caches/velopack` on macOS, `packages` in the
 installation folder on Windows): delete them to start a test again, or the old version updates itself when it starts.
+
+## The tlm command in the terminals
+
+`TerminalCommand`, used by the GUI because Velopack only has installation hooks on Windows:
+
+- **Windows**: the install and uninstall hooks change the PATH of the user, in the registry (never the one of the
+  computer). `Environment.SetEnvironmentVariable` would break the PATHs that contain variables like `%USERPROFILE%`.
+- **Linux**: the GUI links `~/.local/bin/tlm` to the AppImage at each start. The AppImage always runs the GUI program,
+  which replaces itself by tlm (`execv`) if it was started with that name (`ARGV0`). This must stay first in `Main`.
+- **macOS**: the GUI links `~/.local/bin/tlm` to the tlm of the `.app`.
+- **Linux and macOS** (`ShellProfiles`): never assume a shell. When the link is created, `~/.local/bin` is added to the
+  configuration of every shell of `/etc/shells` that has a configuration file, and of the user's shell (`$SHELL`) even if
+  it has none. Nothing changes if the PATH or a file of that shell already mentions the folder. Only done once, so that
+  the user can remove it. The lines were tested with the real bash, zsh, fish, tcsh, dash and mksh.
+- A `tlm` that does not come from this app is never replaced. Inside an AppImage, `Environment.ProcessPath` is temporary:
+  use `TerminalCommand.CurrentPath`.
+- Tested with a real AppImage. The Windows and macOS parts were never run on these systems.
 
 ## MCP server
 

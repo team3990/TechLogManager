@@ -277,7 +277,7 @@ internal sealed class McpLogServer(string? defaultHost)
         await using var output = new StringWriter();
         string[] args = string.IsNullOrWhiteSpace(command) ? ["--help"] : [command, "--help"];
         await root.Parse(args).InvokeAsync(new InvocationConfiguration { Output = output, Error = output }, ct);
-        return $"{output.ToString().TrimEnd()}\n\nThis tlm executable: {Environment.ProcessPath}";
+        return $"{output.ToString().TrimEnd()}\n\nThis tlm executable: {TerminalCommand.CurrentPath}";
     }
 
     private async Task<LogManager> ConnectAsync(string? host, CancellationToken ct)

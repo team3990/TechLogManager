@@ -15,11 +15,23 @@ There is a desktop app (`TechLogManager`) and a command line version (`tlm`), wh
 
 From the [latest release](https://github.com/team3990/TechLogManager/releases/latest) (after v2.1.0, .NET is included):
 
-| OS                    | Desktop app                                       | `tlm`                                                              |
-|-----------------------|---------------------------------------------------|--------------------------------------------------------------------|
-| Windows               | `TechLogManager-win-Setup.exe`                    | `%LocalAppData%\TechLogManager\current\tlm.exe`                    |
-| macOS (Apple silicon) | `TechLogManager-osx-arm64-Setup.pkg`              | `/Applications/TechLogManager.app/Contents/MacOS/tlm`              |
-| Linux                 | `TechLogManager.AppImage` (make it executable)    | `tlm-linux-x64.tar.gz`                                             |
+| OS                    | File                                           |
+|-----------------------|------------------------------------------------|
+| Windows               | `TechLogManager-win-Setup.exe`                 |
+| macOS (Apple silicon) | `TechLogManager-osx-arm64-Setup.pkg`           |
+| Linux                 | `TechLogManager.AppImage` (make it executable) |
+
+On Windows, the installer also creates shortcuts in the Start menu and on the desktop.
+
+The `tlm` command is included:
+
+- **Windows**: the installer adds it to your PATH (only for your user), and uninstalling removes it.
+- **macOS and Linux**: start the app once, it creates the link `~/.local/bin/tlm`. If this folder is not in your PATH, it
+  is added to the configuration of your shells (bash, zsh, fish, ksh, tcsh... the ones listed in `/etc/shells`). If you
+  uninstall the app, delete the link.
+
+Open a new terminal to use it. On some Linux distributions, you have to log in again.
+For a Linux computer without the app, there is also `tlm-linux-x64.tar.gz`.
 
 When there is internet, the desktop app looks for a new version when it starts and proposes it in a corner of the
 window. **Update** downloads it, then it is installed when you close the app. **Discard** hides it until the next start.
@@ -83,15 +95,15 @@ download the robot's logs, and crop and merge local ones. It cannot delete them.
 For Claude Code:
 
 ```shell
-claude mcp add --scope user techlogmanager -- /path/to/tlm mcp
+claude mcp add --scope user techlogmanager -- tlm mcp
 ```
 
-For the clients configured with a JSON file:
+For the clients configured with a JSON file (they may need the full path of `tlm`, see `which tlm` or `where tlm`):
 
 ```json
 {
   "mcpServers": {
-    "techlogmanager": { "command": "/path/to/tlm", "args": ["mcp"] }
+    "techlogmanager": { "command": "tlm", "args": ["mcp"] }
   }
 }
 ```
