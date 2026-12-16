@@ -81,6 +81,10 @@ tlm merge quals -o all-quals.wpilog       # one log with every qualification mat
 tlm merge a.wpilog b.wpilog -o ab.wpilog --no-crop
 ```
 
+- The log must say when the robot was enabled. In 2027, this is the case by default with `DataLogManager.start()`, DogLog
+  and AdvantageKit, but WPILib's `Telemetry` alone does not write any log file. If the robot code calls
+  `DataLogManager.logNetworkTables(false)`, it also needs `DriverStation.startDataLog(DataLogManager.getLog())`, or
+  `withCaptureDs(true)` with DogLog.
 - The match goes from the first time the robot is enabled until it stays disabled for 20 s. By default, 5 s are kept
   before and after (`--start-pad`, `--end-pad`, in milliseconds).
 - Files can be names, patterns (`*_Q*.wpilog`), or `practice`, `quals`, `elims` (`!quals` for everything else; in bash,

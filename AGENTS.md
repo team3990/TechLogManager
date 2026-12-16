@@ -102,6 +102,22 @@ dotnet run --project src/TechLogManager.Cli -- list --json
     (AdvantageKit), then bit 0 of `NT:/FMSInfo/FMSControlData`.
   - 2026, last choice: DogLog's `/Robot/SystemStats/RSLState`. It blinks when enabled, so it is up to half a second off.
     The BCVI logs only have this one.
+- **What the 2027 logging libraries write by default**, from robot programs run in simulation (December 2026, WPILib
+  alpha-8, DogLog 2027.5.0, AdvantageKit alpha-7):
+
+  | Robot code | Enabled state in the log |
+  |---|---|
+  | `Telemetry` only | no log file at all |
+  | `DataLogManager.start()`, with `Telemetry` or Epilogue | `NT:/DriverStation/ControlWord` |
+  | DogLog, default options (starts `DataLogManager`) | `NT:/DriverStation/ControlWord` |
+  | The same + `DriverStation.startDataLog` or DogLog `withCaptureDs(true)` (off by default) | also `DS:controlWord` |
+  | `logNetworkTables(false)` | nothing, or one useless record if it is called after `start()` |
+  | `logNetworkTables(false)` + `startDataLog` | `DS:controlWord` |
+  | AdvantageKit `WPILOGWriter` | `/DriverStation/Enabled`, and the mode in `/DriverStation/RobotMode` |
+
+  So unlike 2026, no option is needed, unless NetworkTables logging is turned off. The battery voltage is only there by
+  default with AdvantageKit.
+- In the real 2027 logs, the robot is disabled 7 to 9 s into auto and stays so until teleop (about 15 s later).
 - The robot is disabled between auto and teleop: only 20 s without being enabled is the end of the match.
 - Records are **not** in timestamp order (up to 1.5 s late, 35 s in 2027 logs): never stop at the first late one.
 - Other 2027 changes seen in the logs: `SwerveModuleState` is now `SwerveModuleVelocity`, `ChassisSpeeds` is now

@@ -19,13 +19,13 @@ public sealed class WpilogEditorTests : IDisposable
     }
 
     /// <summary>The enabled signals of each year / logging library: entry name, type, and data when (not) enabled.</summary>
-    public static TheoryData<string> Signals => ["2027", "2026-DS", "2026-FMS", "2026-RSL"];
+    public static TheoryData<string> Signals => ["2027", "2027-DS", "2027-AKit", "2026-DS", "2026-FMS", "2026-RSL"];
 
     private static byte[] Enabled(string signal, bool enabled)
     {
         return signal switch
         {
-            "2027" => [0, 0, 0, 0, 0, 0, 0, (byte)(enabled ? 0x35 : 0x31)],
+            "2027" or "2027-DS" => [0, 0, 0, 0, 0, 0, 0, (byte)(enabled ? 0x35 : 0x31)],
             "2026-FMS" => [(byte)(enabled ? 0x31 : 0x30), 0, 0, 0, 0, 0, 0, 0],
             "2026-RSL" => [(byte)(enabled ? 0 : 1)],
             _ => [(byte)(enabled ? 1 : 0)]
@@ -41,6 +41,8 @@ public sealed class WpilogEditorTests : IDisposable
         var (name, type) = signal switch
         {
             "2027" => ("NT:/DriverStation/ControlWord", "struct:ControlWord"),
+            "2027-DS" => ("DS:controlWord", "struct:ControlWord"),
+            "2027-AKit" => ("/DriverStation/Enabled", "boolean"),
             "2026-DS" => ("DS:enabled", "boolean"),
             "2026-FMS" => ("NT:/FMSInfo/FMSControlData", "int64"),
             _ => ("/Robot/SystemStats/RSLState", "boolean")
