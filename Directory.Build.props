@@ -1,0 +1,6 @@
+<Project>
+    <PropertyGroup>
+        <!-- The release workflow replaces it with the version of the tag. 0.0.0 never looks for updates. -->
+        <Version>0.0.0-dev</Version>
+    </PropertyGroup>
+</Project>

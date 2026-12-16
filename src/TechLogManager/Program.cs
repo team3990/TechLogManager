@@ -1,4 +1,5 @@
-﻿using Avalonia;
+using Avalonia;
+using Velopack;
 
 namespace TechLogManager;
 
@@ -10,8 +11,13 @@ internal sealed class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        // First: when Velopack runs the app during an installation, this exits without opening the window
+        VelopackApp.Build().Run();
+
         BuildAvaloniaApp()
             .StartWithClassicDesktopLifetime(args);
+
+        App.Updater.InstallOnExit();
     }
 
     // Avalonia configuration, don't remove; also used by visual designer.

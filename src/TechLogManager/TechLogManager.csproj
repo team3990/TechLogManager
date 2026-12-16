@@ -6,7 +6,13 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <ApplicationManifest>app.manifest</ApplicationManifest>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+        <!-- Where the app looks for updates: a GitHub repository, or a web folder with the files made by "vpk pack" -->
+        <UpdateSource Condition="'$(UpdateSource)' == ''">https://github.com/team3990/TechLogManager</UpdateSource>
     </PropertyGroup>
+
+    <ItemGroup>
+        <AssemblyMetadata Include="UpdateSource" Value="$(UpdateSource)" />
+    </ItemGroup>
 
     <ItemGroup>
         <AvaloniaResource Include="Assets\**" />
@@ -19,6 +25,7 @@
         <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
         <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
         <PackageReference Include="Raphdf201.FileUtils" Version="1.4.3" />
+        <PackageReference Include="Velopack" Version="1.2.161" />
     </ItemGroup>
 
     <ItemGroup>

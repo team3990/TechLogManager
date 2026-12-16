@@ -11,6 +11,7 @@
         x:CompileBindings="True"
         WindowState="Maximized">
 
+    <Panel>
     <Grid Margin="10" ColumnDefinitions="Auto,20,*">
         <!-- Left Panel: Settings and Controls -->
         <Grid Grid.Column="0" RowDefinitions="Auto,20,Auto,20,Auto,20,Auto,20,Auto,*,Auto">
@@ -131,4 +132,8 @@
             </ListBox>
         </Grid>
     </Grid>
+
+    <!-- In front of the rest, in the bottom right corner -->
+    <local:UpdatePopup x:Name="UpdatePopup" />
+    </Panel>
 </Window>

@@ -6,6 +6,8 @@ namespace TechLogManager;
 
 public class App : Application
 {
+    public static Updater Updater { get; } = new();
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);

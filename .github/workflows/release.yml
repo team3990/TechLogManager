@@ -1,0 +1,170 @@
+name: Release
+
+# - Pushing a tag like v3.1.0 publishes a release, which the installed apps then propose to their users.
+#   A tag like v3.1.0-beta.1 publishes a pre-release, which they ignore.
+# - Running it by hand only builds the installers (in the artifacts of the run), to try them before a release.
+#
+# Secrets to sign for macOS (required to publish):
+#   MACOS_APP_CERTIFICATE        "Developer ID Application" certificate, .p12 in base64
+#   MACOS_INSTALLER_CERTIFICATE  "Developer ID Installer" certificate, .p12 in base64
+#   MACOS_CERTIFICATE_PASSWORD   password of both .p12 files
+#   APPLE_ID, APPLE_PASSWORD     Apple account and an app-specific password, for the notarization
+#   APPLE_TEAM                   Apple team ID
+
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version of the test build
+        required: true
+        default: 0.0.1-test.1
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version || github.ref_name }}
+  VPK_VERSION: 1.2.161 # same as the Velopack package of the GUI
+  DOTNET_ROLL_FORWARD: Major # vpk is made for an older .NET
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pack:
+    name: Pack ${{ matrix.runtime }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-latest, runtime: linux-x64, channel: linux, icon: packaging/icon.png }
+          - { os: windows-latest, runtime: win-x64, channel: win, icon: src/TechLogManager/Assets/icon.ico }
+          - { os: macos-latest, runtime: osx-arm64, channel: osx-arm64, icon: packaging/icon.icns }
+          - { os: macos-latest, runtime: osx-x64, channel: osx-x64, icon: packaging/icon.icns }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+      - name: Get the version
+        run: |
+          version="${VERSION#v}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$version' is not a version like 3.1.0 or 3.1.0-beta.1"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Test
+        run: dotnet test --solution TechLogManager.slnx
+
+      # .NET is included, so there is nothing else to install
+      - name: Publish GUI
+        run: dotnet publish src/TechLogManager -c Release -r ${{ matrix.runtime }} --self-contained -p:Version="$VERSION" -o publish/app
+      - name: Publish CLI
+        run: dotnet publish src/TechLogManager.Cli -c Release -r ${{ matrix.runtime }} --self-contained -p:Version="$VERSION" -o publish/tlm
+      - name: Put tlm with the app
+        # On Linux, the programs inside an AppImage cannot be run directly: tlm is a separate download
+        if: runner.os != 'Linux'
+        run: cp -R publish/tlm/. publish/app/
+
+      - name: Install the Apple certificates
+        if: runner.os == 'macOS'
+        env:
+          APP_CERTIFICATE: ${{ secrets.MACOS_APP_CERTIFICATE }}
+          INSTALLER_CERTIFICATE: ${{ secrets.MACOS_INSTALLER_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM: ${{ secrets.APPLE_TEAM }}
+        run: |
+          if [ -z "$APP_CERTIFICATE" ]; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              echo "::error::The macOS signing secrets are missing (see release.yml), macOS would refuse to open the app"
+              exit 1
+            fi
+            echo "::warning::No macOS signing secrets: this test build is not signed"
+            exit 0
+          fi
+
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 20)"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          echo -n "$APP_CERTIFICATE" | base64 --decode -o "$RUNNER_TEMP/app.p12"
+          echo -n "$INSTALLER_CERTIFICATE" | base64 --decode -o "$RUNNER_TEMP/installer.p12"
+          for certificate in app installer; do
+            security import "$RUNNER_TEMP/$certificate.p12" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          done
+          rm "$RUNNER_TEMP/app.p12" "$RUNNER_TEMP/installer.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+          security list-keychain -d user -s "$keychain"
+          xcrun notarytool store-credentials notary --keychain "$keychain" \
+            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM" --password "$APPLE_PASSWORD"
+
+          # Name of a certificate, without the team at the end
+          identity() {
+            security find-identity -v "$keychain" | sed -nE "s/.*\"($1: .*) \([A-Z0-9]+\)\"/\1/p" | head -1
+          }
+          {
+            echo "KEYCHAIN=$keychain"
+            echo "APP_IDENTITY=$(identity 'Developer ID Application')"
+            echo "INSTALLER_IDENTITY=$(identity 'Developer ID Installer')"
+          } >> "$GITHUB_ENV"
+
+      - name: Pack
+        run: |
+          options=()
+          if [ "$RUNNER_OS" = macOS ]; then
+            options+=(--bundleId com.team3990.TechLogManager)
+            if [ -n "$KEYCHAIN" ]; then
+              options+=(--signAppIdentity "$APP_IDENTITY" --signInstallIdentity "$INSTALLER_IDENTITY"
+                --notaryProfile notary --keychain "$KEYCHAIN")
+            fi
+          fi
+          main_exe=TechLogManager
+          if [ "$RUNNER_OS" = Windows ]; then main_exe=TechLogManager.exe; fi
+
+          dotnet tool install --tool-path vpk vpk --version "$VPK_VERSION"
+          vpk/vpk pack --packId TechLogManager --packTitle "Tech Log Manager" --packAuthors "FRC Team 3990" \
+            --packVersion "$VERSION" --packDir publish/app --mainExe "$main_exe" --icon "${{ matrix.icon }}" \
+            --runtime ${{ matrix.runtime }} --channel ${{ matrix.channel }} --delta None --outputDir releases \
+            ${options[@]+"${options[@]}"}
+          rm -f releases/assets.*.json releases/RELEASES* # for other ways to publish
+      - name: Pack tlm for Linux
+        if: runner.os == 'Linux'
+        run: tar -czf releases/tlm-linux-x64.tar.gz -C publish tlm
+      - name: Delete the certificates
+        if: always() && runner.os == 'macOS'
+        run: if [ -n "$KEYCHAIN" ]; then security delete-keychain "$KEYCHAIN"; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.runtime }}
+          path: releases
+          if-no-files-found: error
+
+  # Only when every platform is ready, so that no app sees an incomplete release
+  publish:
+    name: Publish
+    if: github.event_name == 'push'
+    needs: pack
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: releases
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          options=()
+          if [[ "$VERSION" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$VERSION" releases/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "$VERSION" \
+            --generate-notes ${options[@]+"${options[@]}"}

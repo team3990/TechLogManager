@@ -13,8 +13,17 @@ There is a desktop app (`TechLogManager`) and a command line version (`tlm`), wh
 
 ## Download
 
-Run the **Build** workflow in the [Actions tab](https://github.com/team3990/TechLogManager/actions/workflows/build.yml)
-and download the GUI or CLI artifact for your OS.
+From the [latest release](https://github.com/team3990/TechLogManager/releases/latest) (after v2.1.0, .NET is included):
+
+| OS                    | Desktop app                                       | `tlm`                                                              |
+|-----------------------|---------------------------------------------------|--------------------------------------------------------------------|
+| Windows               | `TechLogManager-win-Setup.exe`                    | `%LocalAppData%\TechLogManager\current\tlm.exe`                    |
+| macOS (Apple silicon) | `TechLogManager-osx-arm64-Setup.pkg`              | `/Applications/TechLogManager.app/Contents/MacOS/tlm`              |
+| macOS (Intel)         | `TechLogManager-osx-x64-Setup.pkg`                | same                                                               |
+| Linux                 | `TechLogManager.AppImage` (make it executable)    | `tlm-linux-x64.tar.gz`                                             |
+
+When there is internet, the desktop app looks for a new version when it starts and proposes it in a corner of the
+window. **Update** downloads it, then it is installed when you close the app. **Discard** hides it until the next start.
 
 ## Desktop app
 
@@ -111,6 +120,20 @@ An agent that can also run shell commands could still run `tlm delete` itself: t
 ```
 
 If the robot and its USB stick both have a log with the same name, the second one is named `..._2`.
+
+## Publishing a version
+
+```shell
+git tag v3.1.0
+git push origin v3.1.0
+```
+
+The [Release workflow](.github/workflows/release.yml) tests, builds and signs the installers, then publishes the release:
+the installed apps propose it at their next start. A tag like `v3.1.0-beta.1` makes a pre-release, which they ignore.
+To only try the installers, run the workflow by hand in the
+[Actions tab](https://github.com/team3990/TechLogManager/actions/workflows/release.yml): nothing is published.
+
+The macOS signing secrets listed at the top of the workflow have to be set once in the settings of the repository.
 
 ## Building
 

@@ -1,0 +1,30 @@
+<Border xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="TechLogManager.UpdatePopup"
+        IsVisible="False"
+        Width="340"
+        Margin="20"
+        Padding="16"
+        HorizontalAlignment="Right"
+        VerticalAlignment="Bottom"
+        CornerRadius="8"
+        BorderThickness="1"
+        BorderBrush="Gray"
+        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+        BoxShadow="0 4 16 0 #60000000">
+    <StackPanel Spacing="12">
+        <TextBlock Name="TitleText" FontSize="16" FontWeight="Bold" TextWrapping="Wrap" />
+        <TextBlock Name="MessageText" TextWrapping="Wrap" />
+        <ProgressBar Name="DownloadProgressBar" Height="8" Minimum="0" Maximum="100" IsVisible="False" />
+
+        <!-- Both choices have the same size -->
+        <UniformGrid Name="ChoiceButtons" Columns="2" ColumnSpacing="12">
+            <Button Name="DiscardButton" Content="Discard" Height="40" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="CloseButton_Click" />
+            <Button Name="UpdateButton" Content="Update" Height="40" HorizontalAlignment="Stretch"
+                    HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="UpdateButton_Click" />
+        </UniformGrid>
+        <Button Name="CloseButton" Content="OK" Height="40" HorizontalAlignment="Stretch" IsVisible="False"
+                HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Click="CloseButton_Click" />
+    </StackPanel>
+</Border>

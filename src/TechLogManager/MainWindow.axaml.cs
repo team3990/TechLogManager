@@ -28,6 +28,13 @@ public partial class MainWindow : Window
         SetProgress("Progress", 0, 0);
 
         Closing += (_, _) => DisposeLogManager();
+        Opened += async (_, _) => await ProposeUpdate();
+    }
+
+    private async Task ProposeUpdate()
+    {
+        var version = await App.Updater.CheckAsync();
+        if (version != null) UpdatePopup.Show(version, App.Updater.DownloadAsync);
     }
 
     private void DisposeLogManager()

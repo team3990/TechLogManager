@@ -30,10 +30,14 @@ src/TechLogManager.Core/      all the logic, no UI dependency
   LogEntry.cs                 LogEntry record, LogSource / MatchType enums, MatchInfo
   SettingsManager.cs          %AppData%/TechLogManager/settings.json (RobotHost, RepositoryLocation), shared by GUI, CLI and MCP
 src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow); Utils.cs has GUI-only helpers
+  Updater.cs, UpdatePopup     proposes, downloads and installs the new versions (Velopack)
 src/TechLogManager.Cli/       System.CommandLine CLI, assembly name "tlm"
   McpLogServer.cs             MCP server over stdio ('tlm mcp', ModelContextProtocol.Core package)
 tests/TechLogManager.Core.Tests/  xunit.v3 tests (file name parsing, unique names, selection and filter, crop and merge, Limelight with a fake HTTP handler)
 tests/TechLogManager.Cli.Tests/   MCP server tests, with a real MCP client over in-memory pipes
+Directory.Build.props         version of every project, replaced by the release workflow
+packaging/                    icons for the Linux and macOS packages
+.github/workflows/release.yml installers for every OS, published as a GitHub release when a v* tag is pushed
 global.json                   makes `dotnet test` use Microsoft.Testing.Platform (required by xunit.v3)
 logsSample/                   real sample logs, NOT committed (gitignored); used by a test if present
 ```
@@ -98,6 +102,41 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - `RunOnLogs` runs every download / delete, single or bulk, and reports the failures in one dialog at the end.
 - Deleting always asks for confirmation.
 - Opening the settings must not close the connection (the discovered logs still need it).
+
+## Updates
+
+- Asked behaviour: check the internet, then GitHub; propose the update in a popup that does not get in the way, with
+  **Discard and Update buttons of the same size**; download only after a click on Update, install when the app closes.
+- **Only the GUI talks about updates.** `tlm` and the MCP server must not: AI agents would keep telling the user.
+- An update problem must never prevent the app from starting: `Updater.CheckAsync` creates the `UpdateManager` and
+  catches everything. `VelopackApp.Build().Run()` has to stay first in `Main`.
+- Being on a network does not mean internet (robot network): `Updater` tries to connect to the update server, for 5 s.
+- If the app is killed between the download and the installation, Velopack installs the update at the next start.
+- `UpdateManager.IsInstalled` is false when run from an IDE or `dotnet run`: there is no popup.
+- `tlm` is in the Windows and macOS packages (same folder, so both must use the same versions of shared packages). It
+  cannot be run from inside an AppImage, so it is a separate download on Linux.
+- `VPK_VERSION` in the workflow must be the version of the Velopack package. Never change the `--packId`, the channels
+  or the macOS `--bundleId`: the installed apps would not find their updates any more.
+
+To test an update without publishing, build two versions that look for updates on this computer (bash, Git Bash on
+Windows; on macOS use `osx-arm64` for both the runtime and the channel and `packaging/icon.icns`; on Windows `win-x64`,
+channel `win`, `TechLogManager.exe` and `src/TechLogManager/Assets/icon.ico`; on Linux `mksquashfs` is needed):
+
+```shell
+export DOTNET_ROLL_FORWARD=Major
+dotnet tool install vpk --version 1.2.161 --tool-path /tmp/tlmtest/vpk
+for v in 3.0.0 3.1.0; do
+  dotnet publish src/TechLogManager -c Release -r linux-x64 --self-contained -p:Version=$v \
+    -p:UpdateSource=http://localhost:8391/ -o /tmp/tlmtest/app-$v
+  /tmp/tlmtest/vpk/vpk pack --packId TechLogManager --packTitle "Tech Log Manager" --packVersion $v \
+    --packDir /tmp/tlmtest/app-$v --mainExe TechLogManager --icon packaging/icon.png \
+    --runtime linux-x64 --channel linux --delta None --outputDir /tmp/tlmtest/$v
+done
+python3 -m http.server 8391 --bind 127.0.0.1 --directory /tmp/tlmtest/3.1.0   # then install and start 3.0.0
+```
+
+The downloaded updates are cached (`/var/tmp/velopack` on Linux, `~/Library/Caches/velopack` on macOS, `packages` in the
+installation folder on Windows): delete them to start a test again, or the old version updates itself when it starts.
 
 ## MCP server
 
