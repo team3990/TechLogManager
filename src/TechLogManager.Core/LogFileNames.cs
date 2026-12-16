@@ -38,6 +38,26 @@ public static partial class LogFileNames
     [GeneratedRegex("^(?:(?<event>.+)[_ -])?(?<type>[PQE])(?<num>[0-9]{1,4})$", RegexOptions.IgnoreCase)]
     private static partial Regex MatchRegex();
 
+    /// <summary>Creates the entry of a .wpilog or .hoot file, with the date and the match found in its name.</summary>
+    /// <param name="matchPath">Where to look for the match, see <see cref="FindMatch"/>.</param>
+    /// <param name="lastWriteTimeUtc">Used when the name has no date in it.</param>
+    internal static LogEntry CreateEntry(LogSource source, string name, string path, string matchPath,
+        DateTime lastWriteTimeUtc, long size)
+    {
+        DateTimeOffset date = default;
+        MatchInfo? match = null;
+        var hasDate = source switch
+        {
+            LogSource.Wpilog => TryParseWpilog(name, out date, out match),
+            LogSource.Hoot => TryParseHoot(name, out date),
+            LogSource.DriverStation => TryParseDriverStation(name, out date, out match),
+            _ => false
+        };
+        if (!hasDate) date = new DateTimeOffset(lastWriteTimeUtc, TimeSpan.Zero);
+
+        return new LogEntry(source, name, path, date.ToUniversalTime(), size, match ?? FindMatch(matchPath));
+    }
+
     public static bool IsTemporaryWpilog(string fileName)
     {
         return TemporaryWpilogRegex().IsMatch(fileName);

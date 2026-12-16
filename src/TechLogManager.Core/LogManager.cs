@@ -95,12 +95,17 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
                 errors.Add(error);
             }
 
+        return new ListResult(SortAndNameLogs(entries), errors);
+    }
+
+    /// <summary>Newest first, with unique names.</summary>
+    internal static List<LogEntry> SortAndNameLogs(IEnumerable<LogEntry> entries)
+    {
         // Stable sort: entries without a date keep their relative order, after the dated ones
-        var sorted = MakeNamesUnique(entries)
+        return MakeNamesUnique(entries)
             .OrderBy(e => e.Date == null)
             .ThenByDescending(e => e.Date)
             .ToList();
-        return new ListResult(sorted, errors);
     }
 
     /// <summary>

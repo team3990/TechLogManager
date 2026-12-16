@@ -17,13 +17,14 @@ TechLogManager.slnx
 src/TechLogManager.Core/      all the logic, no UI dependency
   LogManager.cs               facade used by the GUI, the CLI and the MCP server: Connect, List, Download, Delete
   LogSelection.cs             names / filter / latest selection, shared by the CLI and the MCP server
-  LogFilter.cs                matches only / event / match filter (e.g. Q15 or BCVI_Q15), used by LogSelection
+  LogFilter.cs                matches only / event / match / match type filter (e.g. Q15 or BCVI_Q15), used by LogSelection
   RobotConnection.cs          SFTP (SSH.NET) to the Systemcore, user/password systemcore/systemcore
   RobotCommands.cs            commands on the robot: deletes many files at once, compresses downloads
   TerminalCommand.cs          makes the installed tlm available in the terminals (PATH or link)
   ShellProfiles.cs            adds ~/.local/bin to the PATH of the shells (Linux, macOS)
   RobotLogs.cs                .wpilog and .hoot files in /home/systemcore/logs and /U/logs
   Limelight.cs                Limelight recordings over HTTP (port 5807)
+  DownloadedLogs.cs           finds the logs already downloaded in a folder, and writes zip files to share them
   DriverStationLogs.cs        logs of the 2027 Driver Station, on this computer
   LogFileNames.cs             dates / match info parsed from file names
   WpilogFile.cs               reads and writes .wpilog records
@@ -34,7 +35,7 @@ src/TechLogManager.Core/      all the logic, no UI dependency
   LocalFile.cs                writes downloads to *.part, then renames them
   LogEntry.cs                 LogEntry record, LogSource / MatchType enums, default sources, MatchInfo
   SettingsManager.cs          %AppData%/TechLogManager/settings.json (RobotHost, RepositoryLocation), shared by GUI, CLI and MCP
-src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow); Utils.cs has GUI-only helpers
+src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow, ZipWindow); Utils.cs has GUI-only helpers
   Updater.cs, UpdatePopup     proposes, downloads and installs the new versions (Velopack)
 src/TechLogManager.Cli/       System.CommandLine CLI, assembly name "tlm"
   McpLogServer.cs             MCP server over stdio ('tlm mcp', ModelContextProtocol.Core package)
@@ -146,7 +147,11 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 ## GUI behaviour
 
 - One operation at a time (`MainWindow.SetBusy`): a discovery replaces the connection used by downloads and deletes.
-- `RunOnLogs` runs every download / delete, single or bulk, updates the progress after each log, and reports the failures in one dialog at the end.
+- `RunOnLogs` runs every download / delete, single or bulk, updates the progress after each log, and returns the failures, shown in one dialog at the end.
+- **Zip Logs** only exists in the GUI. The logs of the robot are downloaded to the usual folder (kept there, not in a
+  temporary folder: `/tmp` can be in memory) and then zipped. If some downloads fail, the zip has the others and the dialog
+  says so. The zip is organized like the downloads. In its entries, `LogEntry.RemotePath` is a local path.
+- In a radio button group, `IsCheckedChanged` of the new button comes before the old one is unchecked.
 - Deleting always asks for confirmation.
 - Opening the settings must not close the connection (the discovered logs still need it).
 

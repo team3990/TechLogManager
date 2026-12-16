@@ -32,6 +32,16 @@ public class LogFilterTests
     }
 
     [Theory]
+    [InlineData(null, MatchType.Qualification, "bcvi-q15 paca-q15 paca-q1")]
+    [InlineData("BCVI", MatchType.Elimination, "bcvi-e15")]
+    [InlineData(null, MatchType.Practice, "")]
+    public void Includes_Type(string? eventName, MatchType type, string expected)
+    {
+        var filter = LogFilter.Create(eventName: eventName, type: type);
+        Assert.Equal(expected, string.Join(' ', Entries.Where(filter.Includes).Select(e => e.Name)));
+    }
+
+    [Theory]
     [InlineData(null, "15")]
     [InlineData(null, "Q")]
     [InlineData(null, "BCVI")]

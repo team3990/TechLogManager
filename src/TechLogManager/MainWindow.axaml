@@ -90,6 +90,8 @@
                 <Button Name="DeleteSelectedButton" Content="Delete Selected" Click="DeleteSelectedButton_Click" />
                 <Button Name="DownloadAllButton" Content="Download All" Click="DownloadAllButton_Click" />
                 <Button Name="DeleteAllButton" Content="Delete All" Click="DeleteAllButton_Click" />
+                <Button Name="ZipButton" Content="Zip Logs" Click="ZipButton_Click"
+                        ToolTip.Tip="Put logs of the robot, or already downloaded, in a zip file to share them" />
                 <DropDownButton Name="FilterButton" Content="Filter">
                     <DropDownButton.Flyout>
                         <MenuFlyout Closed="FilterFlyout_Closed">

@@ -49,6 +49,16 @@ window. **Update** downloads it, then it is installed when you close the app. **
 The Driver Station logs are hidden by default because there are many small ones: check **Driver Station logs** in the
 **Filter** menu to see them. They are found only if the Driver Station runs on this computer, even without the robot.
 
+### Share logs in a zip file
+
+**Zip Logs** asks which logs you want (types, all logs or only some matches, event), then where to save the zip file:
+
+- **The discovered logs**: they are downloaded to the usual folder first, then zipped. The filter of the list does not
+  matter here.
+- **A folder of logs already downloaded**: no robot needed, for example at the hotel after a **Download All** in the pit.
+  The last folder is proposed. Pick the logs repo location itself to search all the downloads, a log that is there several
+  times is only added once.
+
 ## Command line
 
 ```shell

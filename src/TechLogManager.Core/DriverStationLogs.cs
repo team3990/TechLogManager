@@ -41,18 +41,12 @@ public static class DriverStationLogs
         {
             var files = directory.GetFiles("FIRST_DS_*.wpilog");
             log($"Found {Display.Number(files.Length)} Driver Station log(s) in {directory.FullName}");
-            entries.AddRange(files.Select(CreateEntry));
+            entries.AddRange(files.Select(f => LogFileNames.CreateEntry(LogSource.DriverStation, f.Name, f.FullName, f.Name,
+                f.LastWriteTimeUtc, f.Length)));
         }
 
         if (entries.Count == 0) log("No Driver Station logs on this computer (they are on the one that runs the Driver Station)");
         return entries;
-    }
-
-    private static LogEntry CreateEntry(FileInfo file)
-    {
-        if (!LogFileNames.TryParseDriverStation(file.Name, out var date, out var match))
-            date = new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero);
-        return new LogEntry(LogSource.DriverStation, file.Name, file.FullName, date, file.Length, match);
     }
 
     /// <summary>
