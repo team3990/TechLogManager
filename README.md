@@ -19,7 +19,6 @@ From the [latest release](https://github.com/team3990/TechLogManager/releases/la
 |-----------------------|---------------------------------------------------|--------------------------------------------------------------------|
 | Windows               | `TechLogManager-win-Setup.exe`                    | `%LocalAppData%\TechLogManager\current\tlm.exe`                    |
 | macOS (Apple silicon) | `TechLogManager-osx-arm64-Setup.pkg`              | `/Applications/TechLogManager.app/Contents/MacOS/tlm`              |
-| macOS (Intel)         | `TechLogManager-osx-x64-Setup.pkg`                | same                                                               |
 | Linux                 | `TechLogManager.AppImage` (make it executable)    | `tlm-linux-x64.tar.gz`                                             |
 
 When there is internet, the desktop app looks for a new version when it starts and proposes it in a corner of the

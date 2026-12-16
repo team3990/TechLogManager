@@ -43,7 +43,6 @@ jobs:
           - { os: ubuntu-latest, runtime: linux-x64, channel: linux, icon: packaging/icon.png }
           - { os: windows-latest, runtime: win-x64, channel: win, icon: src/TechLogManager/Assets/icon.ico }
           - { os: macos-latest, runtime: osx-arm64, channel: osx-arm64, icon: packaging/icon.icns }
-          - { os: macos-latest, runtime: osx-x64, channel: osx-x64, icon: packaging/icon.icns }
     steps:
       - uses: actions/checkout@v7
       - name: Setup .NET

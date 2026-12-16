@@ -113,6 +113,7 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - Being on a network does not mean internet (robot network): `Updater` tries to connect to the update server, for 5 s.
 - If the app is killed between the download and the installation, Velopack installs the update at the next start.
 - `UpdateManager.IsInstalled` is false when run from an IDE or `dotnet run`: there is no popup.
+- macOS is Apple silicon only (`osx-arm64`): Intel Macs are not supported, do not add `osx-x64` back.
 - `tlm` is in the Windows and macOS packages (same folder, so both must use the same versions of shared packages). It
   cannot be run from inside an AppImage, so it is a separate download on Linux.
 - `VPK_VERSION` in the workflow must be the version of the Velopack package. Never change the `--packId`, the channels
