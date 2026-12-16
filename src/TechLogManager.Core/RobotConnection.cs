@@ -3,13 +3,20 @@ using Renci.SshNet.Common;
 
 namespace TechLogManager;
 
-/// <summary>SFTP connection to the Systemcore.</summary>
+/// <summary>SFTP connection to the Systemcore, and commands to go faster when the robot allows it.</summary>
 public sealed class RobotConnection : IDisposable
 {
     public const string DefaultHost = "robot.local";
     private const string Username = "systemcore";
     private const string Password = "systemcore";
 
+    /// <summary>Compressing smaller files is not worth a command.</summary>
+    private const long MinSizeToCompress = 1_000_000;
+
+    /// <summary>A command has a maximum length (32 KB for an SSH packet).</summary>
+    private const int MaxDeletedPerCommand = 100;
+
+    private readonly RobotCommands _commands;
     private readonly SftpClient _sftpClient;
 
     /// <param name="host">Host name or IP, optionally followed by ":port" (default port 22).</param>
@@ -31,12 +38,18 @@ public sealed class RobotConnection : IDisposable
         // Time to wait for each answer, not for a whole download. Infinite by default, which would hang forever if the
         // robot is turned off during a transfer.
         _sftpClient.OperationTimeout = TimeSpan.FromSeconds(15);
+
+        _commands = new RobotCommands(new PasswordConnectionInfo(hostName, port, Username, Password)
+        {
+            Timeout = TimeSpan.FromSeconds(10)
+        });
     }
 
     public string Host { get; }
 
     public void Dispose()
     {
+        _commands.Dispose();
         _sftpClient.Dispose();
     }
 
@@ -84,9 +97,23 @@ public sealed class RobotConnection : IDisposable
         return await Task.Run(() => _sftpClient.ReadAllText(path), ct);
     }
 
-    public async Task DownloadAsync(string remotePath, string localPath, IProgress<long>? bytesDownloaded = null,
-        CancellationToken ct = default)
+    /// <param name="compressible">The file is worth compressing during the transfer.</param>
+    public async Task DownloadAsync(string remotePath, string localPath, long size, bool compressible,
+        IProgress<long>? bytesDownloaded = null, CancellationToken ct = default)
     {
+        if (compressible && size >= MinSizeToCompress && await _commands.IsAvailableAsync(ct))
+            try
+            {
+                // Task.Run: the decompression would slow down the GUI
+                await DisconnectOnTimeoutAsync(() => Task.Run(() => LocalFile.WriteAsync(localPath,
+                    stream => _commands.DownloadAsync(remotePath, stream, bytesDownloaded, ct)), ct));
+                return;
+            }
+            catch (InvalidDataException)
+            {
+                // Try without compression, at least for a better error message
+            }
+
         var progress = bytesDownloaded == null
             ? null
             : new Progress<DownloadFileProgressReport>(r => bytesDownloaded.Report((long)r.TotalBytesDownloaded));
@@ -99,6 +126,37 @@ public sealed class RobotConnection : IDisposable
         return DisconnectOnTimeoutAsync(() => _sftpClient.DeleteFileAsync(path, ct));
     }
 
+    /// <summary>True if <see cref="DeleteFilesAsync"/> can be used.</summary>
+    public Task<bool> CanDeleteManyAsync(CancellationToken ct = default)
+    {
+        return _commands.IsAvailableAsync(ct);
+    }
+
+    /// <summary>Deletes many files with few commands, and the given parent directories that become empty.</summary>
+    /// <param name="files">Each file, with the directory to delete if it is empty (or null).</param>
+    /// <param name="deleted">Called for each file, with the error (or null if it was deleted).</param>
+    public async Task DeleteFilesAsync(IEnumerable<(string Path, string? Directory)> files,
+        Action<string, string?> deleted, CancellationToken ct = default)
+    {
+        foreach (var chunk in files.Chunk(MaxDeletedPerCommand))
+        {
+            var paths = chunk.Select(f => f.Path).ToList();
+            Dictionary<string, string> errors;
+            try
+            {
+                errors = [];
+                await DisconnectOnTimeoutAsync(async () => errors = await _commands.DeleteAsync(paths,
+                    chunk.Select(f => f.Directory).OfType<string>().Distinct(), ct));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                errors = paths.ToDictionary(p => p, _ => ex.Message);
+            }
+
+            foreach (var path in paths) deleted(path, errors.GetValueOrDefault(path));
+        }
+    }
+
     /// <summary>
     /// Disconnects if the robot stops answering, so the next operations fail right away instead of each waiting for
     /// the timeout.
@@ -109,9 +167,13 @@ public sealed class RobotConnection : IDisposable
         {
             await operation();
         }
-        catch (SshOperationTimeoutException)
+        catch (Exception ex) when (ex is SshOperationTimeoutException or TimeoutException)
         {
-            await Task.Run(_sftpClient.Disconnect);
+            await Task.Run(() =>
+            {
+                _commands.Disconnect();
+                _sftpClient.Disconnect();
+            });
             throw;
         }
     }

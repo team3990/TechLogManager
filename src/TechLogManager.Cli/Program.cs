@@ -288,18 +288,7 @@ internal static class Program
             return Usage;
         }
 
-        var results = new List<DeleteResult>();
-        foreach (var entry in entries)
-            try
-            {
-                await manager.DeleteAsync(entry, ct);
-                results.Add(new DeleteResult(entry.Name, entry.Source, null));
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                Console.Error.WriteLine($"Error deleting {entry.Name}: {ex.Message}");
-                results.Add(new DeleteResult(entry.Name, entry.Source, ex.Message));
-            }
+        var results = await manager.DeleteManyAsync(entries, ct: ct);
 
         if (json) Console.WriteLine(JsonSerializer.Serialize(results, Json));
         Console.Error.WriteLine($"Deleted {results.Count(r => r.Error == null)}/{results.Count} log(s)");
@@ -375,5 +364,4 @@ internal static class Program
 
     private sealed record CropResult(string Log, string? Path, string? Error);
 
-    private sealed record DeleteResult(string Name, LogSource Source, string? Error);
 }

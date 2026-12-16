@@ -168,7 +168,7 @@ internal sealed class McpLogServer(string? defaultHost)
         }
 
         using var reporter = new DownloadProgress(progress, selected);
-        var results = await manager.DownloadManyAsync(selected, destination, reporter.Report, ct);
+        var results = await manager.DownloadManyAsync(selected, destination, reporter.Report, ct: ct);
         return new DownloadReport(manager.Host, destination, results.Count(r => r.Error == null),
             results.Count(r => r.Error != null), results, listed.Errors);
     }
@@ -354,8 +354,7 @@ internal sealed class McpLogServer(string? defaultHost)
                 {
                     Progress = sum,
                     Total = _total >= sum ? _total : null,
-                    Message = $"{entry.Name} ({entries.IndexOf(entry) + 1}/{entries.Count}), " +
-                              $"{sum / 1024 / 1024} of {_total / 1024 / 1024} MB"
+                    Message = $"{sum / 1024 / 1024} of {_total / 1024 / 1024} MB ({entries.Count} log(s))"
                 });
             }
         }

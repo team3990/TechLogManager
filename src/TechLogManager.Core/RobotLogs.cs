@@ -69,18 +69,49 @@ public static class RobotLogs
     {
         var directory = Directory.CreateDirectory(Path.Combine(dest, SubfolderName(entry.Source))).FullName;
         var localPath = Path.Combine(directory, entry.Name);
-        await conn.DownloadAsync(entry.RemotePath, localPath, bytesDownloaded, ct);
+        // .wpilog files become 2 to 3 times smaller. CTRE does not document the content of .hoot files.
+        await conn.DownloadAsync(entry.RemotePath, localPath, entry.Size ?? 0, entry.Source == LogSource.Wpilog,
+            bytesDownloaded, ct);
         return localPath;
     }
 
-    public static async Task DeleteAsync(RobotConnection conn, LogEntry entry, CancellationToken ct = default)
+    private static async Task DeleteAsync(RobotConnection conn, LogEntry entry, CancellationToken ct = default)
     {
         await conn.DeleteFileAsync(entry.RemotePath, ct);
 
-        // Hoot logs are in one folder per session: remove the folder once it is empty
+        if (SessionDirectory(entry) is { } directory) await conn.DeleteDirectoryIfEmptyAsync(directory, ct);
+    }
+
+    /// <summary>Deletes several logs, at once if the robot allows it.</summary>
+    /// <param name="deleted">Called for each log, with the error (or null if it was deleted).</param>
+    public static async Task DeleteManyAsync(RobotConnection conn, IReadOnlyList<LogEntry> entries,
+        Action<LogEntry, string?> deleted, CancellationToken ct = default)
+    {
+        if (entries.Count > 1 && await conn.CanDeleteManyAsync(ct))
+        {
+            var byPath = entries.ToDictionary(e => e.RemotePath);
+            await conn.DeleteFilesAsync(entries.Select(e => (e.RemotePath, SessionDirectory(e))),
+                (path, error) => deleted(byPath[path], error), ct);
+            return;
+        }
+
+        foreach (var entry in entries)
+            try
+            {
+                await DeleteAsync(conn, entry, ct);
+                deleted(entry, null);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                deleted(entry, ex.Message);
+            }
+    }
+
+    /// <summary>Hoot logs are in one folder per session, to delete once it is empty.</summary>
+    internal static string? SessionDirectory(LogEntry entry)
+    {
         var parent = ParentDirectory(entry.RemotePath);
-        if (entry.Source == LogSource.Hoot && parent != null && !LogDirectories.Contains(parent))
-            await conn.DeleteDirectoryIfEmptyAsync(parent, ct);
+        return entry.Source == LogSource.Hoot && !LogDirectories.Contains(parent) ? parent : null;
     }
 
     internal static string SubfolderName(LogSource source)

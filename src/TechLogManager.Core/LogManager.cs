@@ -1,8 +1,16 @@
+using System.Collections.Concurrent;
+
 namespace TechLogManager;
 
 /// <summary>Lists, downloads and deletes every kind of log. This is the entry point used by the GUI, the CLI and the MCP server.</summary>
 public sealed class LogManager(string host, Action<string>? log = null) : IDisposable
 {
+    /// <summary>
+    /// Downloads from the robot at the same time. More than one, because the robot compresses each log on a single core and
+    /// small logs mostly wait for answers.
+    /// </summary>
+    private const int RobotDownloads = 3;
+
     private readonly Limelight _limelight = new();
     private readonly Action<string> _log = log ?? (_ => { });
     private readonly RobotConnection _robot = new(host);
@@ -80,50 +88,108 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
         return unique;
     }
 
-    /// <summary>Downloads a log under <paramref name="dest"/> and returns the local file (or folder, for Limelight).</summary>
-    public async Task<string> DownloadAsync(LogEntry entry, string dest, IProgress<long>? bytesDownloaded = null,
+    /// <summary>
+    /// Downloads logs under <paramref name="dest"/>, several at the same time. One that fails is reported in its result and
+    /// does not stop the others. The results are in the order of the entries.
+    /// </summary>
+    /// <param name="bytesDownloaded">Reports a log being downloaded and how many bytes of it are done.</param>
+    /// <param name="finished">Called after each log, never twice at the same time.</param>
+    public Task<List<DownloadResult>> DownloadManyAsync(IReadOnlyList<LogEntry> entries, string dest,
+        Action<LogEntry, long>? bytesDownloaded = null, Action<LogEntry, DownloadResult>? finished = null,
         CancellationToken ct = default)
     {
-        _log($"Downloading {entry.Name}...");
-        var path = entry.Source == LogSource.Limelight
-            ? await _limelight.DownloadAsync(entry, dest, bytesDownloaded, ct)
-            : await RobotLogs.DownloadAsync(_robot, entry, dest, bytesDownloaded, ct);
-        _log($"Downloaded {entry.Name} to {path}");
-        return path;
+        return RunAsync(entries, finished, (logs, done) => Task.WhenAll(logs
+            .GroupBy(e => e.Device)
+            .Select(device => ForEachAsync(device, device.Key == null ? RobotDownloads : 1,
+                async entry => done(entry, await TryDownloadAsync(entry, dest, bytesDownloaded, ct))))));
     }
 
-    /// <summary>Downloads several logs. One that fails is reported in its result and does not stop the others.</summary>
-    /// <param name="bytesDownloaded">Reports the log being downloaded and how many bytes of it are done.</param>
-    public async Task<List<DownloadResult>> DownloadManyAsync(IEnumerable<LogEntry> entries, string dest,
-        Action<LogEntry, long>? bytesDownloaded = null, CancellationToken ct = default)
+    private async Task<DownloadResult> TryDownloadAsync(LogEntry entry, string dest,
+        Action<LogEntry, long>? bytesDownloaded, CancellationToken ct)
     {
-        var results = new List<DownloadResult>();
-        foreach (var entry in entries)
-            try
-            {
-                var progress = bytesDownloaded == null
-                    ? null
-                    : new Progress<long>(bytes => bytesDownloaded(entry, bytes));
-                var path = await DownloadAsync(entry, dest, progress, ct);
-                results.Add(new DownloadResult(entry.Name, entry.Source, path, null));
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                _log($"Error downloading {entry.Name}: {ex.Message}");
-                results.Add(new DownloadResult(entry.Name, entry.Source, null, ex.Message));
-            }
-
-        return results;
+        try
+        {
+            _log($"Downloading {entry.Name}...");
+            var progress = bytesDownloaded == null ? null : new Progress<long>(bytes => bytesDownloaded(entry, bytes));
+            var path = entry.Source == LogSource.Limelight
+                ? await _limelight.DownloadAsync(entry, dest, progress, ct)
+                : await RobotLogs.DownloadAsync(_robot, entry, dest, progress, ct);
+            _log($"Downloaded {entry.Name} to {path}");
+            return new DownloadResult(entry.Name, entry.Source, path, null);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _log($"Error downloading {entry.Name}: {ex.Message}");
+            return new DownloadResult(entry.Name, entry.Source, null, ex.Message);
+        }
     }
 
-    public async Task DeleteAsync(LogEntry entry, CancellationToken ct = default)
+    /// <summary>
+    /// Deletes logs, from the robot and the Limelights at the same time. One that fails is reported in its result and does
+    /// not stop the others. The results are in the order of the entries.
+    /// </summary>
+    /// <param name="finished">Called after each log, never twice at the same time.</param>
+    public Task<List<DeleteResult>> DeleteManyAsync(IReadOnlyList<LogEntry> entries,
+        Action<LogEntry, DeleteResult>? finished = null, CancellationToken ct = default)
     {
-        _log($"Deleting {entry.Name}...");
-        if (entry.Source == LogSource.Limelight)
+        return RunAsync(entries, finished, (logs, done) =>
+        {
+            _log($"Deleting {logs.Count} log(s)...");
+            return Task.WhenAll(logs
+                .GroupBy(e => e.Device)
+                .Select(device => device.Key == null
+                    ? RobotLogs.DeleteManyAsync(_robot, device.ToList(), Deleted, ct)
+                    : ForEachAsync(device, 1, async entry => Deleted(entry, await TryDeleteRecordingAsync(entry, ct)))));
+
+            void Deleted(LogEntry entry, string? error)
+            {
+                _log(error == null ? $"Deleted {entry.Name}" : $"Error deleting {entry.Name}: {error}");
+                done(entry, new DeleteResult(entry.Name, entry.Source, error));
+            }
+        });
+    }
+
+    private async Task<string?> TryDeleteRecordingAsync(LogEntry entry, CancellationToken ct)
+    {
+        try
+        {
             await _limelight.DeleteAsync(entry, ct);
-        else
-            await RobotLogs.DeleteAsync(_robot, entry, ct);
-        _log($"Deleted {entry.Name}");
+            return null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Collects the results that <paramref name="run"/> gives in any order and from any thread.</summary>
+    private static async Task<List<TResult>> RunAsync<TResult>(IReadOnlyList<LogEntry> entries,
+        Action<LogEntry, TResult>? finished, Func<IReadOnlyList<LogEntry>, Action<LogEntry, TResult>, Task> run)
+    {
+        var results = new Dictionary<LogEntry, TResult>();
+        var distinct = entries.Distinct().ToList();
+        await run(distinct, (entry, result) =>
+        {
+            lock (results)
+            {
+                results.Add(entry, result);
+                finished?.Invoke(entry, result);
+            }
+        });
+        return distinct.Select(entry => results[entry]).ToList();
+    }
+
+    /// <summary>
+    /// Runs an action on each item, at most <paramref name="concurrency"/> at the same time. Unlike Parallel.ForEachAsync,
+    /// it stays on the calling thread, which the GUI needs.
+    /// </summary>
+    internal static Task ForEachAsync<T>(IEnumerable<T> items, int concurrency, Func<T, Task> action)
+    {
+        var queue = new ConcurrentQueue<T>(items);
+        return Task.WhenAll(Enumerable.Range(0, concurrency).Select(async _ =>
+        {
+            while (queue.TryDequeue(out var item)) await action(item);
+        }));
     }
 }
 
@@ -132,3 +198,6 @@ public sealed record ListResult(List<LogEntry> Entries, List<string> Errors);
 /// <param name="Path">The local file (or folder, for Limelight), null if the download failed.</param>
 /// <param name="Error">Why the download failed, null if it succeeded.</param>
 public sealed record DownloadResult(string Name, LogSource Source, string? Path, string? Error);
+
+/// <param name="Error">Why the log could not be deleted, null if it was deleted.</param>
+public sealed record DeleteResult(string Name, LogSource Source, string? Error);

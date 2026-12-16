@@ -203,7 +203,8 @@ public partial class MainWindow : Window
         }
 
         if (_realDestFolder is not { } dest) return;
-        await RunOnLogs("Download", logs, (manager, log) => manager.DownloadAsync(log.Entry, dest));
+        await RunOnLogs("Download", logs, (manager, entries, finished) =>
+            manager.DownloadManyAsync(entries, dest, finished: (entry, result) => finished(entry, result.Error)));
     }
 
     private async Task DeleteLogs(List<LogEntryViewModel> logs)
@@ -214,18 +215,25 @@ public partial class MainWindow : Window
                 "Delete"))
             return;
 
-        await RunOnLogs("Delete", logs, async (manager, log) =>
-        {
-            await manager.DeleteAsync(log.Entry);
-            _logEntries.Remove(log);
-            _allLogEntries.Remove(log);
-            UpdateLogCountDisplay();
-        });
+        await RunOnLogs("Delete", logs, (manager, entries, finished) =>
+            manager.DeleteManyAsync(entries, (entry, result) =>
+            {
+                if (result.Error == null)
+                {
+                    var log = logs.First(l => l.Entry == entry);
+                    _logEntries.Remove(log);
+                    _allLogEntries.Remove(log);
+                    UpdateLogCountDisplay();
+                }
+
+                finished(entry, result.Error);
+            }));
     }
 
-    /// <summary>Runs an action on each log. The ones that fail are skipped and reported in a single dialog at the end.</summary>
+    /// <summary>Runs an action on logs. The ones that fail are reported in a single dialog at the end.</summary>
+    /// <param name="action">Receives a callback to call after each log, with the error (or null).</param>
     private async Task RunOnLogs(string label, List<LogEntryViewModel> logs,
-        Func<LogManager, LogEntryViewModel, Task> action)
+        Func<LogManager, List<LogEntry>, Action<LogEntry, string?>, Task> action)
     {
         if (logs.Count == 0 || _isBusy) return;
         if (_logManager is not { } manager)
@@ -238,19 +246,21 @@ public partial class MainWindow : Window
         SetBusy(true);
         SetProgress($"{label} progress", 0, logs.Count);
 
-        for (var i = 0; i < logs.Count; i++)
-        {
-            try
-            {
-                await action(manager, logs[i]);
-            }
-            catch (Exception ex)
-            {
-                Log($"{label} of {logs[i].Name} failed: {ex.Message}");
-                failures.Add($"{logs[i].Name}: {ex.Message}");
-            }
+        var completed = 0;
 
-            SetProgress($"{label} progress", i + 1, logs.Count, failures.Count);
+        try
+        {
+            await action(manager, logs.Select(log => log.Entry).ToList(), (entry, error) =>
+            {
+                completed++;
+                if (error != null) failures.Add($"{entry.Name}: {error}");
+                SetProgress($"{label} progress", completed, logs.Count, failures.Count);
+            });
+        }
+        catch (Exception ex)
+        {
+            Log($"{label} failed: {ex}");
+            failures.Add(ex.Message);
         }
 
         SetBusy(false);

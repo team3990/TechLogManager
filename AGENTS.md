@@ -19,6 +19,7 @@ src/TechLogManager.Core/      all the logic, no UI dependency
   LogSelection.cs             names / filter / latest selection, shared by the CLI and the MCP server
   LogFilter.cs                matches only / event / match filter (e.g. Q15 or BCVI_Q15), used by LogSelection
   RobotConnection.cs          SFTP (SSH.NET) to the Systemcore, user/password systemcore/systemcore
+  RobotCommands.cs            commands on the robot: deletes many files at once, compresses downloads
   RobotLogs.cs                .wpilog and .hoot files in /home/systemcore/logs and /U/logs
   Limelight.cs                Limelight recordings over HTTP (port 5807)
   LogFileNames.cs             dates / match info parsed from file names
@@ -74,6 +75,15 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   `_2` to a log that is both in the internal storage and on the USB stick. `RemotePath` keeps the real path.
 - Downloads go to `{dest}/wpilog/`, `{dest}/hoot/`, `{dest}/limelight/{limelight}/{recording}/`.
   Files are written to `*.part` then renamed, so an interrupted download never looks complete.
+- **Downloads**: 3 at the same time from the robot, 1 per Limelight, all in parallel. `.wpilog` files over 1 MB are
+  compressed by the robot (`nice gzip -1`): real logs become 2 (2026) to 2.7 (2027) times smaller. This is faster over
+  Wi-Fi, but can be slower over a very fast link. Hoot logs are not compressed: no real one to measure yet.
+- **Deletes**: one `rm` for up to 100 files, then the script checks which ones are still there, and `rmdir`s the session
+  folders (it refuses the ones that are not empty). Paths go through `RobotCommands.Quote`, never directly in a command.
+- If the robot refuses commands, or has no `gzip` or `nice`, everything falls back to SFTP, one delete at a time. Only
+  tested with a fake robot (dash and BusyBox shells): not with a real Systemcore yet.
+- The `finished` callbacks of `DownloadManyAsync` and `DeleteManyAsync` must stay on the calling thread for the GUI: no
+  `Parallel.ForEachAsync` or `ConfigureAwait(false)` there.
 - The robot is often turned off during a transfer. SFTP answers time out after 15 s, then the connection is closed so
   the next logs fail right away; Limelight requests time out after 10 s.
 - `HttpClient` timeouts are `OperationCanceledException`s: to tell them from a real cancellation, catch with
@@ -99,7 +109,7 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 ## GUI behaviour
 
 - One operation at a time (`MainWindow.SetBusy`): a discovery replaces the connection used by downloads and deletes.
-- `RunOnLogs` runs every download / delete, single or bulk, and reports the failures in one dialog at the end.
+- `RunOnLogs` runs every download / delete, single or bulk, updates the progress after each log, and reports the failures in one dialog at the end.
 - Deleting always asks for confirmation.
 - Opening the settings must not close the connection (the discovered logs still need it).
 
@@ -174,6 +184,9 @@ tlm download <name> <name> --dest <dir>
   have to be named explicitly, and it does not find the match phases.
 
 ## Testing without a robot
+
+The server below refuses commands, so it only tests the SFTP fallback. To test `RobotCommands`, use a server that runs
+them (e.g. `asyncssh` with a `process_factory`) **in a sandbox** like `bwrap`: they contain real `rm`s.
 
 Any SFTP server works if it exposes `/home/systemcore/logs` and accepts systemcore/systemcore. For example the
 `sftpserver` Python package (`pip install sftpserver`), run from a folder containing `home/systemcore/logs/...`:
