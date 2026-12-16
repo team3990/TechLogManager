@@ -29,6 +29,7 @@ src/TechLogManager.Core/      all the logic, no UI dependency
   EnabledPeriod.cs            finds when the robot was enabled for the match, in 2026 and 2027 logs
   WpilogEditor.cs             crop and merge (replaces the team's logUtils Python scripts)
   LocalLogs.cs                finds local logs from patterns / match types, for crop and merge
+  Display.cs                  format of the dates and numbers shown to people
   LocalFile.cs                writes downloads to *.part, then renames them
   LogEntry.cs                 LogEntry record, LogSource / MatchType enums, MatchInfo
   SettingsManager.cs          %AppData%/TechLogManager/settings.json (RobotHost, RepositoryLocation), shared by GUI, CLI and MCP
@@ -217,6 +218,9 @@ Set `XDG_CONFIG_HOME` (Linux) to use other settings than the real ones.
 
 ## Code style
 
+- The app is in English. Dates and numbers shown to people (GUI and `tlm` tables) always go through `Display`:
+  `2026-12-31` and `12 345,6`, whatever the OS settings. JSON, file names and folder names keep the standard formats, and
+  are written and read with `InvariantCulture`.
 - File-scoped namespace `TechLogManager` everywhere (CLI: `TechLogManager.Cli`), nullable enabled, implicit usings.
 - Core reports progress through the `Action<string> log` given to `LogManager` (GUI: console, CLI and MCP: stderr), never
   writes to stdout.

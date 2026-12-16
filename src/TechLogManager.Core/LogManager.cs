@@ -134,7 +134,7 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
     {
         return RunAsync(entries, finished, (logs, done) =>
         {
-            _log($"Deleting {logs.Count} log(s)...");
+            _log($"Deleting {Display.Number(logs.Count)} log(s)...");
             return Task.WhenAll(logs
                 .GroupBy(e => e.Device)
                 .Select(device => device.Key == null

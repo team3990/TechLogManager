@@ -22,7 +22,7 @@ public static class RobotLogs
             var files = (await conn.ListFilesAsync(directory, ct: ct))
                 .Where(f => f.Name.EndsWith(extension, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            log($"Found {files.Count} {extension} file(s) in {directory}");
+            log($"Found {Display.Number(files.Count)} {extension} file(s) in {directory}");
 
             foreach (var file in files)
             {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace TechLogManager;
@@ -24,7 +25,13 @@ public class SettingsManager
     {
         return string.IsNullOrWhiteSpace(RepositoryLocation)
             ? null
-            : Path.Combine(RepositoryLocation, DateTime.Now.ToString("yyyy-MM-dd-HH'h'mm"));
+            : Path.Combine(RepositoryLocation, NewFolderName());
+    }
+
+    /// <summary>Default name of a folder of downloads. The year is first so that the folders are sorted by date.</summary>
+    public static string NewFolderName()
+    {
+        return DateTime.Now.ToString("yyyy-MM-dd-HH'h'mm", CultureInfo.InvariantCulture);
     }
 
     public void Save()

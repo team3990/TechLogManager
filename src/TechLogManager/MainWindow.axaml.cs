@@ -45,7 +45,7 @@ public partial class MainWindow : Window
 
     private void SetFolderPathDate()
     {
-        var date = DateTime.Now.ToString("yyyy-MM-dd-HH'h'mm");
+        var date = SettingsManager.NewFolderName();
         _realDestFolder = Path.Combine(_settings.RepositoryLocation, date);
         DestinationFolderText.Text = _realDestFolder.WrapPath();
         DestinationFolderTextBox.Text = date;
@@ -95,7 +95,7 @@ public partial class MainWindow : Window
 
     private void UpdateLogCountDisplay()
     {
-        LogCountTextBlock.Text = $"Visible logs: {_logEntries.Count} / {_allLogEntries.Count}";
+        LogCountTextBlock.Text = $"Visible logs: {Display.Number(_logEntries.Count)} / {Display.Number(_allLogEntries.Count)}";
     }
 
     private void SetProgress(string label, int completed, int total, int failed = 0)
@@ -105,7 +105,8 @@ public partial class MainWindow : Window
         SharedProgressBar.Value = Math.Min(completed, SharedProgressBar.Maximum);
 
         var percent = total == 0 ? 100 : (int)Math.Round(completed * 100.0 / total);
-        SharedProgressTextBlock.Text = $"{label}: {completed}/{total} ({percent}%)" + (failed > 0 ? $", {failed} failed" : "");
+        SharedProgressTextBlock.Text = $"{label}: {Display.Number(completed)}/{Display.Number(total)} ({percent}%)" +
+                                       (failed > 0 ? $", {Display.Number(failed)} failed" : "");
     }
 
     /// <summary>Shows the discovered logs that match the filter. Selected logs stay selected.</summary>
@@ -173,7 +174,7 @@ public partial class MainWindow : Window
             ApplyFilter();
 
             Log("");
-            Log($"Found {_allLogEntries.Count} log(s)!");
+            Log($"Found {Display.Number(_allLogEntries.Count)} log(s)!");
 
             if (result.Errors.Count > 0)
                 await this.ShowMessageDialog("Warning", string.Join("\n", result.Errors));
@@ -210,7 +211,7 @@ public partial class MainWindow : Window
     private async Task DeleteLogs(List<LogEntryViewModel> logs)
     {
         if (logs.Count == 0) return;
-        var what = logs.Count == 1 ? logs[0].Name : $"{logs.Count} logs";
+        var what = logs.Count == 1 ? logs[0].Name : $"{Display.Number(logs.Count)} logs";
         if (!await this.ShowConfirmDialog("Delete logs", $"Delete {what} from the robot? This cannot be undone.",
                 "Delete"))
             return;
@@ -264,11 +265,11 @@ public partial class MainWindow : Window
         }
 
         SetBusy(false);
-        Log($"{label} finished: {logs.Count - failures.Count}/{logs.Count} succeeded");
+        Log($"{label} finished: {Display.Number(logs.Count - failures.Count)}/{Display.Number(logs.Count)} succeeded");
 
         if (failures.Count > 0)
             await this.ShowMessageDialog("Error",
-                $"{label} failed for {failures.Count} of {logs.Count} log(s):\n{string.Join("\n", failures)}");
+                $"{label} failed for {Display.Number(failures.Count)} of {Display.Number(logs.Count)} log(s):\n{string.Join("\n", failures)}");
     }
 
     /// <summary>
@@ -334,8 +335,8 @@ public class LogEntryViewModel(LogEntry entry) : ObservableObject
     public string Details => string.Join(" · ", new[]
     {
         Entry.Source.ToString(),
-        Entry.Date?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
-        Entry.Size is { } size ? $"{size / 1024.0 / 1024.0:0.0} MB" : null,
+        Entry.Date is { } date ? Display.Date(date) : null,
+        Entry.Size is { } size ? Display.Size(size) : null,
         Entry.Match is { } match ? $"{match.Event} {match.Type} {match.Number}" : null
     }.Where(part => part != null));
 

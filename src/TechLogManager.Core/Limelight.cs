@@ -58,7 +58,7 @@ public sealed class Limelight : IDisposable
             {
                 var videos = await _httpClient.GetFromJsonAsync<List<VideoInfo>>($"{BaseUrl(limelight)}/videolist", ct)
                              ?? [];
-                log($"Found {videos.Count} recording(s) on {limelight}");
+                log($"Found {Display.Number(videos.Count)} recording(s) on {limelight}");
                 entries.AddRange(videos.Select(video => new LogEntry(LogSource.Limelight,
                     $"{limelight}_{video.name}", video.name, null, video.size,
                         LogFileNames.FindMatch(video.name), limelight)));

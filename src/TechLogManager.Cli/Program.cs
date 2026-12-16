@@ -245,12 +245,12 @@ internal static class Program
 
         foreach (var entry in entries)
             Console.WriteLine(string.Join("  ",
-                (entry.Date?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "").PadRight(19),
+                (entry.Date is { } date ? Display.Date(date) : "").PadRight(19),
                 entry.Source.ToString().PadRight(9),
-                (entry.Size is { } size ? $"{size / 1024.0 / 1024.0:0.0} MB" : "").PadLeft(9),
+                (entry.Size is { } size ? Display.Size(size) : "").PadLeft(10),
                 (entry.Match is { } match ? $"{match.Event} {match.Type.ToString()[0]}{match.Number}" : "").PadRight(14),
                 entry.Name));
-        Console.Error.WriteLine($"{entries.Count} log(s)");
+        Console.Error.WriteLine($"{Display.Number(entries.Count)} log(s)");
         return Task.FromResult(Success);
     }
 
@@ -274,7 +274,7 @@ internal static class Program
             foreach (var r in results.Where(r => r.Path != null))
                 Console.WriteLine(r.Path);
 
-        Console.Error.WriteLine($"Downloaded {results.Count(r => r.Error == null)}/{results.Count} log(s) to {dest}");
+        Console.Error.WriteLine($"Downloaded {Display.Number(results.Count(r => r.Error == null))}/{Display.Number(results.Count)} log(s) to {dest}");
         return results.All(r => r.Error == null) ? Success : Failure;
     }
 
@@ -283,7 +283,7 @@ internal static class Program
     {
         if (!yes)
         {
-            Console.Error.WriteLine($"Would delete {entries.Count} log(s), pass --yes to delete them:");
+            Console.Error.WriteLine($"Would delete {Display.Number(entries.Count)} log(s), pass --yes to delete them:");
             foreach (var entry in entries) Console.Error.WriteLine($"  {entry.Name}");
             return Usage;
         }
@@ -291,7 +291,7 @@ internal static class Program
         var results = await manager.DeleteManyAsync(entries, ct: ct);
 
         if (json) Console.WriteLine(JsonSerializer.Serialize(results, Json));
-        Console.Error.WriteLine($"Deleted {results.Count(r => r.Error == null)}/{results.Count} log(s)");
+        Console.Error.WriteLine($"Deleted {Display.Number(results.Count(r => r.Error == null))}/{Display.Number(results.Count)} log(s)");
         return results.All(r => r.Error == null) ? Success : Failure;
     }
 
@@ -318,7 +318,7 @@ internal static class Program
             foreach (var r in results.Where(r => r.Path != null))
                 Console.WriteLine(r.Path);
 
-        Console.Error.WriteLine($"Cropped {results.Count(r => r.Error == null)}/{results.Count} log(s)");
+        Console.Error.WriteLine($"Cropped {Display.Number(results.Count(r => r.Error == null))}/{Display.Number(results.Count)} log(s)");
         return results.All(r => r.Error == null) ? Success : Failure;
     }
 
@@ -345,7 +345,7 @@ internal static class Program
         }
 
         Console.WriteLine(json ? JsonSerializer.Serialize(new { Path = output, Logs = files, Warnings = warnings }, Json) : output);
-        Console.Error.WriteLine($"Merged {files.Count} log(s)");
+        Console.Error.WriteLine($"Merged {Display.Number(files.Count)} log(s)");
         return Success;
     }
 
