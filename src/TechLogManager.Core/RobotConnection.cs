@@ -97,11 +97,10 @@ public sealed class RobotConnection : IDisposable
         return await Task.Run(() => _sftpClient.ReadAllText(path), ct);
     }
 
-    /// <param name="compressible">The file is worth compressing during the transfer.</param>
-    public async Task DownloadAsync(string remotePath, string localPath, long size, bool compressible,
+    public async Task DownloadAsync(string remotePath, string localPath, long size,
         IProgress<long>? bytesDownloaded = null, CancellationToken ct = default)
     {
-        if (compressible && size >= MinSizeToCompress && await _commands.IsAvailableAsync(ct))
+        if (size >= MinSizeToCompress && await _commands.IsAvailableAsync(ct))
             try
             {
                 // Task.Run: the decompression would slow down the GUI

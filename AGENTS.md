@@ -63,13 +63,22 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - **hoot**: CTRE, `{session start}/yyyy-MM-dd_HH-mm-ss.hoot` (one subfolder per session). The date is the robot's
   **local time**; it is parsed with this computer's time zone. The file header also has the UTC Unix time at
   offset 0x48 (undocumented, used only by a test to check the parsing).
+  Sometimes CTRE writes the UTC time instead (3 of 144 real logs): the log would then be modified before it starts, which
+  is how `TryParseHoot` detects it. This only works west of Greenwich. Some hoot logs are empty on the robot (0 bytes).
   During a match, CTRE puts the event and match at the start of the file name and names the session folder after the
   match (on Systemcore since Phoenix 26.70.0-alpha-2, see https://api.ctr-electronics.com/changelog). The exact
   separators are not documented and we have no real sample yet, so the date is accepted anywhere in the name.
 - **limelight**: the robot code writes the Limelight names to `/home/systemcore/limelights.json`
   (JSON array of host names without `.local`). Endpoints on `http://{name}.local:5807`: `GET /videolist`,
-  `GET /recording/{name}.avi` (+ `_manifest.jsonl`, `_bootlog.txt.gz`), `DELETE /delete-video?name={name}.avi`.
-  These are undocumented: the delete endpoint has not been tested on a real Limelight.
+  `GET /recording/{name}.avi` (+ `_manifest.jsonl`, `_bootlog.txt.gz`), `DELETE /delete-video?name={name}`.
+  These are undocumented, but the Systemcore runs the same server (`visionserver`), where they were checked:
+  - **The answer is always `200 OK`**: a missing file is the text `File not found` without a content type, and a delete
+    says it worked even if nothing was deleted. So `DeleteAsync` lists the recordings again to check.
+  - The web page of the Limelight deletes with the name without `.avi`. `DeleteAsync` tries it first, then with `.avi`.
+  - Cameras plugged into the Systemcore are named `limelightsc0` to `limelightsc3` in LimelightLib. These names do not
+    exist on the network: their servers are on the robot, on ports 5807, 5817, 5827 and 5837.
+  - Not tested: listing and deleting a real recording, which needs a real Limelight. The Systemcore does not record
+    (alpha17: "Video recorder not available"), even with a USB camera and the rewind enabled.
 - **Match info**: `LogFileNames.FindMatch` looks for `{EVENT}_{P|Q|E}{number}` in the file name, then in its folders (up to
   the log folder), for every log type. Only upper case events with a letter, to avoid false positives (`test_P1`, dates).
 - Dates in `LogEntry` are UTC `DateTimeOffset`s (file modification time if the name has no date); displayed in local time.
@@ -78,13 +87,21 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   `_2` to a log that is both in the internal storage and on the USB stick. `RemotePath` keeps the real path.
 - Downloads go to `{dest}/wpilog/`, `{dest}/hoot/`, `{dest}/limelight/{limelight}/{recording}/`.
   Files are written to `*.part` then renamed, so an interrupted download never looks complete.
-- **Downloads**: 3 at the same time from the robot, 1 per Limelight, all in parallel. `.wpilog` files over 1 MB are
-  compressed by the robot (`nice gzip -1`): real logs become 2 (2026) to 2.7 (2027) times smaller. This is faster over
-  Wi-Fi, but can be slower over a very fast link. Hoot logs are not compressed: no real one to measure yet.
+- **Downloads**: 3 at the same time from the robot, 1 per Limelight, all in parallel. Files over 1 MB are compressed by
+  the robot (`nice gzip -1`). Measured on a real Systemcore, over Ethernet through the radio (100 Mb/s):
+
+  | 3 at the same time | SFTP | Compressed |
+  |---|---|---|
+  | 6 `.wpilog`, 805 MB | 69 s | 9 s |
+  | 4 `.hoot`, 403 MB | 35 s | 21 s |
+
+  Hoot logs only become 1.7 times smaller, and one core compresses about 11 MB/s of them: this could be slower than SFTP
+  over a much faster link (USB, not measured).
 - **Deletes**: one `rm` for up to 100 files, then the script checks which ones are still there, and `rmdir`s the session
   folders (it refuses the ones that are not empty). Paths go through `RobotCommands.Quote`, never directly in a command.
-- If the robot refuses commands, or has no `gzip` or `nice`, everything falls back to SFTP, one delete at a time. Only
-  tested with a fake robot (dash and BusyBox shells): not with a real Systemcore yet.
+  On a real Systemcore, 281 logs (4.4 GB) were deleted in 1.5 s.
+- If the robot refuses commands, or has no `gzip` or `nice`, everything falls back to SFTP, one delete at a time. The
+  Systemcore accepts them (Limelight OS 2027.0.0-alpha17: bash, with the BusyBox tools, so no `stat` for example).
 - The `finished` callbacks of `DownloadManyAsync` and `DeleteManyAsync` must stay on the calling thread for the GUI: no
   `Parallel.ForEachAsync` or `ConfigureAwait(false)` there.
 - The robot is often turned off during a transfer. SFTP answers time out after 15 s, then the connection is closed so
@@ -221,6 +238,18 @@ tlm download <name> <name> --dest <dir>
 - `tlm crop` and `tlm merge` work on local files, without the robot. For analysis (statistics, battery, ...), use
   wpilog-mcp. Version 0.9.1 reads 2026 and 2027 logs, but in 2027 logs the entries often have to be named explicitly, and
   it does not find the match phases.
+
+## Testing with a real robot
+
+- Over an Ethernet cable, nothing may give an address to the computer. The robot is `10.TE.AM.2`: use a manual address like
+  `10.TE.AM.200/24`. `robot.local` then works.
+- To get logs without moving the robot, deploy a program that has no motors. The `.wpilog` stays `WPILIB_TBD_` until a
+  Driver Station connects.
+- The clock of the robot can be wrong when it has no internet.
+- A USB stick (FAT32) is mounted on `/U` when it is plugged in, but the robot code only logs on it after a restart.
+- The event and match set by hand in the Driver Station are saved in the logs (`NT:/DriverStation/EventName`), but not in
+  the file names: that still needs a real FMS.
+- Not tested yet: Wi-Fi, the USB cable, a real Limelight, and the names of the hoot logs of a match.
 
 ## Testing without a robot
 

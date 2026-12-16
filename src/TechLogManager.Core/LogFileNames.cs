@@ -98,7 +98,8 @@ public static partial class LogFileNames
     /// Parses a hoot log name. The date in the name is the robot's local time, so it is interpreted
     /// in <paramref name="robotTimeZone"/> (defaults to this computer's time zone).
     /// </summary>
-    public static bool TryParseHoot(string fileName, out DateTimeOffset date, TimeZoneInfo? robotTimeZone = null)
+    public static bool TryParseHoot(string fileName, out DateTimeOffset date, TimeZoneInfo? robotTimeZone = null,
+        DateTimeOffset? modified = null)
     {
         date = default;
 
@@ -111,6 +112,11 @@ public static partial class LogFileNames
 
         var tz = robotTimeZone ?? TimeZoneInfo.Local;
         date = new DateTimeOffset(local, tz.GetUtcOffset(local));
+
+        // CTRE sometimes writes the UTC time instead (3 of the 144 logs of a real Systemcore). In America, the log would
+        // then be modified before it starts.
+        var utc = new DateTimeOffset(local, TimeSpan.Zero);
+        if (modified?.AddMinutes(1) is { } latest && date > latest && utc <= latest) date = utc;
         return true;
     }
 }

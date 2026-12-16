@@ -11,7 +11,7 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
     /// </summary>
     private const int RobotDownloads = 3;
 
-    private readonly Limelight _limelight = new();
+    private readonly Limelight _limelight = new(host);
     private readonly Action<string> _log = log ?? (_ => { });
     private readonly RobotConnection _robot = new(host);
 

@@ -43,13 +43,14 @@ public static class RobotLogs
     {
         DateTimeOffset? date = null;
         MatchInfo? match = null;
+        var modified = new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero);
 
         switch (source)
         {
             case LogSource.Wpilog when LogFileNames.TryParseWpilog(file.Name, out var wpilogDate, out match):
                 date = wpilogDate;
                 break;
-            case LogSource.Hoot when LogFileNames.TryParseHoot(file.Name, out var hootDate):
+            case LogSource.Hoot when LogFileNames.TryParseHoot(file.Name, out var hootDate, modified: modified):
                 date = hootDate.ToUniversalTime();
                 break;
         }
@@ -58,7 +59,7 @@ public static class RobotLogs
         match ??= LogFileNames.FindMatch(file.FullName[logDirectory.Length..]);
 
         // Fall back to the modification time when the name has no date in it
-        date ??= new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero);
+        date ??= modified;
 
         return new LogEntry(source, file.Name, file.FullName, date, file.Length, match);
     }
@@ -69,9 +70,7 @@ public static class RobotLogs
     {
         var directory = Directory.CreateDirectory(Path.Combine(dest, SubfolderName(entry.Source))).FullName;
         var localPath = Path.Combine(directory, entry.Name);
-        // .wpilog files become 2 to 3 times smaller. CTRE does not document the content of .hoot files.
-        await conn.DownloadAsync(entry.RemotePath, localPath, entry.Size ?? 0, entry.Source == LogSource.Wpilog,
-            bytesDownloaded, ct);
+        await conn.DownloadAsync(entry.RemotePath, localPath, entry.Size ?? 0, bytesDownloaded, ct);
         return localPath;
     }
 
