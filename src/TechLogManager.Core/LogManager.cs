@@ -1,6 +1,6 @@
 namespace TechLogManager;
 
-/// <summary>Lists, downloads and deletes every kind of log. This is the entry point used by the GUI and the CLI.</summary>
+/// <summary>Lists, downloads and deletes every kind of log. This is the entry point used by the GUI, the CLI and the MCP server.</summary>
 public sealed class LogManager(string host, Action<string>? log = null) : IDisposable
 {
     private readonly Limelight _limelight = new();
@@ -92,6 +92,30 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
         return path;
     }
 
+    /// <summary>Downloads several logs. One that fails is reported in its result and does not stop the others.</summary>
+    /// <param name="bytesDownloaded">Reports the log being downloaded and how many bytes of it are done.</param>
+    public async Task<List<DownloadResult>> DownloadManyAsync(IEnumerable<LogEntry> entries, string dest,
+        Action<LogEntry, long>? bytesDownloaded = null, CancellationToken ct = default)
+    {
+        var results = new List<DownloadResult>();
+        foreach (var entry in entries)
+            try
+            {
+                var progress = bytesDownloaded == null
+                    ? null
+                    : new Progress<long>(bytes => bytesDownloaded(entry, bytes));
+                var path = await DownloadAsync(entry, dest, progress, ct);
+                results.Add(new DownloadResult(entry.Name, entry.Source, path, null));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                _log($"Error downloading {entry.Name}: {ex.Message}");
+                results.Add(new DownloadResult(entry.Name, entry.Source, null, ex.Message));
+            }
+
+        return results;
+    }
+
     public async Task DeleteAsync(LogEntry entry, CancellationToken ct = default)
     {
         _log($"Deleting {entry.Name}...");
@@ -104,3 +128,7 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
 }
 
 public sealed record ListResult(List<LogEntry> Entries, List<string> Errors);
+
+/// <param name="Path">The local file (or folder, for Limelight), null if the download failed.</param>
+/// <param name="Error">Why the download failed, null if it succeeded.</param>
+public sealed record DownloadResult(string Name, LogSource Source, string? Path, string? Error);

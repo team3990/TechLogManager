@@ -60,7 +60,12 @@ internal static class Program
         Arity = ArgumentArity.ZeroOrMore
     };
 
-    private static async Task<int> Main(string[] args)
+    private static Task<int> Main(string[] args)
+    {
+        return BuildRootCommand().Parse(args).InvokeAsync();
+    }
+
+    internal static RootCommand BuildRootCommand()
     {
         var listCommand = new Command("list", "List the logs on the robot (newest first)")
         {
@@ -92,12 +97,14 @@ internal static class Program
             RunAsync(result, ct, (manager, entries, json, token) =>
                 DeleteAsync(manager, entries, json, result.GetValue(yesOption), token)));
 
-        var root = new RootCommand("TechLogManager: list, download and delete robot logs (Systemcore + Limelight)")
-        {
-            HostOption, JsonOption, listCommand, downloadCommand, deleteCommand
-        };
+        var mcpCommand = new Command("mcp",
+            "Run an MCP server on stdin/stdout, so AI agents can list and download logs (they cannot delete them)");
+        mcpCommand.SetAction((result, ct) => McpLogServer.RunAsync(result.GetValue(HostOption), ct));
 
-        return await root.Parse(args).InvokeAsync();
+        return new RootCommand("TechLogManager: list, download and delete robot logs (Systemcore + Limelight)")
+        {
+            HostOption, JsonOption, listCommand, downloadCommand, deleteCommand, mcpCommand
+        };
     }
 
     private delegate Task<int> CommandBody(LogManager manager, List<LogEntry> entries, bool json, CancellationToken ct);
@@ -131,39 +138,27 @@ internal static class Program
         }
 
         var listResult = await manager.ListAsync(sources, ct);
-        IEnumerable<LogEntry> entries = listResult.Entries;
-        if (result.GetValue(MatchesOption)) entries = entries.Where(e => e.Match != null);
 
         // 'list' has no names/--all: it shows everything that matches the filters
         var isList = result.CommandResult.Command.Name == "list";
         var names = isList ? [] : result.GetValue(NamesArgument) ?? [];
-        var all = !isList && result.GetValue(AllOption);
         var latest = result.GetValue(LatestOption);
-
-        List<LogEntry> selected;
-        if (names.Length > 0)
-        {
-            var byName = entries.ToDictionary(e => e.Name, StringComparer.OrdinalIgnoreCase);
-            var missing = names.Where(n => !byName.ContainsKey(n)).ToList();
-            if (missing.Count > 0)
-            {
-                Console.Error.WriteLine($"Log(s) not found: {string.Join(", ", missing)}");
-                return Usage;
-            }
-
-            selected = names.Select(n => byName[n]).Distinct().ToList();
-        }
-        else if (isList || all || latest != null)
-        {
-            selected = entries.ToList();
-        }
-        else
+        if (!isList && names.Length == 0 && latest == null && !result.GetValue(AllOption))
         {
             Console.Error.WriteLine("Nothing selected: pass log names, --latest N or --all");
             return Usage;
         }
 
-        if (latest != null) selected = selected.Take(latest.Value).ToList();
+        List<LogEntry> selected;
+        try
+        {
+            selected = LogSelection.Select(listResult.Entries, names, result.GetValue(MatchesOption), latest);
+        }
+        catch (ArgumentException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return Usage;
+        }
 
         var exitCode = await body(manager, selected, json, ct);
 
@@ -208,28 +203,15 @@ internal static class Program
     {
         if (string.IsNullOrWhiteSpace(dest))
         {
-            var repository = SettingsManager.Load().RepositoryLocation;
-            if (string.IsNullOrWhiteSpace(repository))
+            dest = SettingsManager.Load().GetDefaultDestination();
+            if (dest == null)
             {
                 Console.Error.WriteLine("No destination: pass --dest or set the repository location in the GUI settings");
                 return Usage;
             }
-
-            dest = Path.Combine(repository, DateTime.Now.ToString("yyyy-MM-dd-HH'h'mm"));
         }
 
-        var results = new List<TransferResult>();
-        foreach (var entry in entries)
-            try
-            {
-                var path = await manager.DownloadAsync(entry, dest, ct: ct);
-                results.Add(new TransferResult(entry.Name, entry.Source, path, null));
-            }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
-            {
-                Console.Error.WriteLine($"Error downloading {entry.Name}: {ex.Message}");
-                results.Add(new TransferResult(entry.Name, entry.Source, null, ex.Message));
-            }
+        var results = await manager.DownloadManyAsync(entries, dest, ct: ct);
 
         if (json) Console.WriteLine(JsonSerializer.Serialize(results, Json));
         else
@@ -250,17 +232,17 @@ internal static class Program
             return Usage;
         }
 
-        var results = new List<TransferResult>();
+        var results = new List<DeleteResult>();
         foreach (var entry in entries)
             try
             {
                 await manager.DeleteAsync(entry, ct);
-                results.Add(new TransferResult(entry.Name, entry.Source, null, null));
+                results.Add(new DeleteResult(entry.Name, entry.Source, null));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 Console.Error.WriteLine($"Error deleting {entry.Name}: {ex.Message}");
-                results.Add(new TransferResult(entry.Name, entry.Source, null, ex.Message));
+                results.Add(new DeleteResult(entry.Name, entry.Source, ex.Message));
             }
 
         if (json) Console.WriteLine(JsonSerializer.Serialize(results, Json));
@@ -268,5 +250,5 @@ internal static class Program
         return results.All(r => r.Error == null) ? Success : Failure;
     }
 
-    private sealed record TransferResult(string Name, LogSource Source, string? Path, string? Error);
+    private sealed record DeleteResult(string Name, LogSource Source, string? Error);
 }

@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace TechLogManager;
 
-/// <summary>User settings, shared by the GUI and the CLI.</summary>
+/// <summary>User settings, shared by the GUI, the CLI and the MCP server.</summary>
 public class SettingsManager
 {
     public static readonly string SettingsPath = Path.Combine(
@@ -15,6 +15,17 @@ public class SettingsManager
 
     public string RobotHost { get; set; } = RobotConnection.DefaultHost;
     public string RepositoryLocation { get; set; } = "";
+
+    /// <summary>
+    /// Where downloads go when no destination is given: a new dated folder in the repository, or null if the repository
+    /// location is not set.
+    /// </summary>
+    public string? GetDefaultDestination()
+    {
+        return string.IsNullOrWhiteSpace(RepositoryLocation)
+            ? null
+            : Path.Combine(RepositoryLocation, DateTime.Now.ToString("yyyy-MM-dd-HH'h'mm"));
+    }
 
     public void Save()
     {

@@ -1,7 +1,7 @@
 # TechLogManager
 
 Tool for FRC team 3990 to list, download and delete robot logs from a **2027 Systemcore** robot (no roboRIO support).
-Desktop app (Avalonia) + CLI (`tlm`), both thin layers over a shared core library. .NET 11.
+Desktop app (Avalonia) + CLI (`tlm`) + MCP server (`tlm mcp`), all thin layers over a shared core library. .NET 11.
 
 The previous version (roboRIO + Driver Station logs, SCP, GUI only, releases up to v2.1.0) is on the `old` branch. Do
 not reuse its `DownloadAll` helpers: the hoot one deletes the logs, the Driver Station one never worked.
@@ -11,17 +11,20 @@ not reuse its `DownloadAll` helpers: the hoot one deletes the logs, the Driver S
 ```
 TechLogManager.slnx
 src/TechLogManager.Core/      all the logic, no UI dependency
-  LogManager.cs               facade used by the GUI and the CLI: Connect, List, Download, Delete
+  LogManager.cs               facade used by the GUI, the CLI and the MCP server: Connect, List, Download, Delete
+  LogSelection.cs             names / matches / latest selection, shared by the CLI and the MCP server
   RobotConnection.cs          SFTP (SSH.NET) to the Systemcore, user/password systemcore/systemcore
   RobotLogs.cs                .wpilog and .hoot files in /home/systemcore/logs and /U/logs
   Limelight.cs                Limelight recordings over HTTP (port 5807)
   LogFileNames.cs             dates / match info parsed from file names
   LocalFile.cs                writes downloads to *.part, then renames them
   LogEntry.cs                 LogEntry record, LogSource / MatchType enums, MatchInfo
-  SettingsManager.cs          %AppData%/TechLogManager/settings.json (RobotHost, RepositoryLocation), shared by GUI and CLI
+  SettingsManager.cs          %AppData%/TechLogManager/settings.json (RobotHost, RepositoryLocation), shared by GUI, CLI and MCP
 src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow); Utils.cs has GUI-only helpers
 src/TechLogManager.Cli/       System.CommandLine CLI, assembly name "tlm"
-tests/TechLogManager.Core.Tests/  xunit.v3 tests (file name parsing, unique names, Limelight with a fake HTTP handler)
+  McpLogServer.cs             MCP server over stdio ('tlm mcp', ModelContextProtocol.Core package)
+tests/TechLogManager.Core.Tests/  xunit.v3 tests (file name parsing, unique names, selection, Limelight with a fake HTTP handler)
+tests/TechLogManager.Cli.Tests/   MCP server tests, with a real MCP client over in-memory pipes
 global.json                   makes `dotnet test` use Microsoft.Testing.Platform (required by xunit.v3)
 logsSample/                   real sample logs, NOT committed (gitignored); used by a test if present
 ```
@@ -65,7 +68,20 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - Deleting always asks for confirmation.
 - Opening the settings must not close the connection (the discovered logs still need it).
 
+## MCP server
+
+- **No delete tool**: the user asked for every feature except deleting logs. A test checks the list of tools.
+- It is in the CLI project so there is only one executable, and `get_cli_help` can return the real help.
+- stdout is the protocol: never write to it from anything `tlm mcp` runs (logs go to stderr).
+- Each tool call opens its own connection (calls can run in parallel and the robot can be turned off between two).
+- Only the message of `McpException`s reaches the client, other exceptions become "An error occurred invoking ...".
+- Downloads send progress notifications, because some clients give up on a silent tool call.
+- A relative destination is refused: the client chooses the working directory of the server.
+
 ## Using the CLI to get logs (for Claude)
+
+If the `techlogmanager` MCP server is configured, use its tools instead.
+
 
 stdout only has the result (use `--json`), progress and errors go to stderr.
 Exit codes: 0 ok, 1 failure, 2 invalid usage (nothing selected, unknown name, `delete` without `--yes`).
@@ -97,6 +113,6 @@ Set `XDG_CONFIG_HOME` (Linux) to use other settings than the real ones.
 ## Code style
 
 - File-scoped namespace `TechLogManager` everywhere (CLI: `TechLogManager.Cli`), nullable enabled, implicit usings.
-- Core reports progress through the `Action<string> log` given to `LogManager` (GUI: console, CLI: stderr), never
+- Core reports progress through the `Action<string> log` given to `LogManager` (GUI: console, CLI and MCP: stderr), never
   writes to stdout.
-- Keep UI code out of Core; the GUI and CLI must stay thin.
+- Keep UI code out of Core; the GUI, CLI and MCP server must stay thin.

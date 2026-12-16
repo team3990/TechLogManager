@@ -8,7 +8,8 @@ Lists, downloads and deletes the logs of a 2027 FRC robot (Systemcore):
 | hoot      | CTRE logs (`*.hoot`)                   | same folders, one subfolder per session                       |
 | limelight | Limelight recordings (video, manifest) | each Limelight listed in `/home/systemcore/limelights.json`   |
 
-There is a desktop app (`TechLogManager`) and a command line version (`tlm`).
+There is a desktop app (`TechLogManager`) and a command line version (`tlm`), which is also an
+[MCP server](#mcp-server-ai-agents) for AI agents.
 
 ## Download
 
@@ -42,6 +43,39 @@ Common options: `--host` (robot address), `--json`. Run `tlm --help` or `tlm <co
 
 Exit codes: `0` success, `1` something failed (connection, a log type could not be listed, a download/delete failed),
 `2` invalid usage (nothing selected, unknown log name, `delete` without `--yes`).
+
+## MCP server (AI agents)
+
+`tlm mcp` is a local (stdio) [MCP](https://modelcontextprotocol.io) server: an AI agent on this computer can list and
+download the robot's logs. It cannot delete them.
+
+For Claude Code:
+
+```shell
+claude mcp add --scope user techlogmanager -- /path/to/tlm mcp
+```
+
+For the clients configured with a JSON file:
+
+```json
+{
+  "mcpServers": {
+    "techlogmanager": { "command": "/path/to/tlm", "args": ["mcp"] }
+  }
+}
+```
+
+| Tool            | What it does                                                                              |
+|-----------------|-------------------------------------------------------------------------------------------|
+| `list_logs`     | Lists the logs (size, date, match, location), filtered by type, matches only, N newest     |
+| `download_logs` | Downloads logs by name, the N newest, or all, with the same filters; returns the paths     |
+| `get_info`      | Settings, log types, where they are on the robot and how downloaded files are organized    |
+| `get_cli_help`  | Help of the `tlm` command line tool                                                       |
+
+It uses the same settings as the desktop app. The robot address and the destination can also be given in each call, and
+`tlm mcp --host <host>` changes the default address.
+
+An agent that can also run shell commands could still run `tlm delete` itself: the MCP server only limits its own tools.
 
 ## Downloaded files
 

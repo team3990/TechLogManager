@@ -5,6 +5,7 @@
     <Project Path="src/TechLogManager/TechLogManager.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/TechLogManager.Cli.Tests/TechLogManager.Cli.Tests.csproj" />
     <Project Path="tests/TechLogManager.Core.Tests/TechLogManager.Core.Tests.csproj" />
   </Folder>
 </Solution>

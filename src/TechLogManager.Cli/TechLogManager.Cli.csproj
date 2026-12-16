@@ -9,10 +9,15 @@
     </PropertyGroup>
 
     <ItemGroup>
+        <PackageReference Include="ModelContextProtocol.Core" Version="2.4.1" />
         <PackageReference Include="System.CommandLine" Version="3.0.1" />
     </ItemGroup>
 
     <ItemGroup>
         <ProjectReference Include="..\TechLogManager.Core\TechLogManager.Core.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <InternalsVisibleTo Include="TechLogManager.Cli.Tests" />
     </ItemGroup>
 </Project>

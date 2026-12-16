@@ -1,0 +1,290 @@
+using System.CommandLine;
+using System.ComponentModel;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace TechLogManager.Cli;
+
+/// <summary>
+/// MCP server ('tlm mcp'): lets AI agents list and download logs. Deleting is deliberately not available.
+/// stdout is reserved for the protocol, everything else goes to stderr.
+/// </summary>
+/// <param name="defaultHost">Robot address when a tool call has none (default: the GUI setting).</param>
+internal sealed class McpLogServer(string? defaultHost)
+{
+    private const string Instructions =
+        """
+        Lists and downloads the logs of an FRC robot (2027 Systemcore) and its Limelights.
+        Call list_logs to see what is on the robot, then download_logs with the names you need (or latest / all).
+        Logs can be hundreds of MB: check the sizes and only download what is needed.
+        This computer must be on the robot's network. If the connection fails, tell the user instead of retrying.
+        This server cannot delete logs.
+        """;
+
+    private const string SourcesDescription =
+        "Log types to include (default: all). Without limelight, there is no 10 s wait for each Limelight that is off.";
+
+    private static readonly JsonSerializerOptions Json = CreateJsonOptions();
+
+    private static readonly string Version =
+        typeof(McpLogServer).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()
+            ?.InformationalVersion ?? "unknown";
+
+    private static JsonSerializerOptions CreateJsonOptions()
+    {
+        var options = new JsonSerializerOptions(McpJsonUtilities.DefaultOptions);
+        // First, because the default options already have an enum converter that keeps the C# names
+        options.Converters.Insert(0, new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+        return options;
+    }
+
+    /// <summary>Runs until the client closes stdin.</summary>
+    public static async Task<int> RunAsync(string? defaultHost, CancellationToken ct)
+    {
+        var options = new McpLogServer(defaultHost).CreateOptions();
+        await using var transport = new StdioServerTransport(options);
+        await using var server = McpServer.Create(transport, options);
+        await server.RunAsync(ct);
+        return 0;
+    }
+
+    internal McpServerOptions CreateOptions()
+    {
+        return new McpServerOptions
+        {
+            ServerInfo = new Implementation { Name = "techlogmanager", Title = "TechLogManager", Version = Version },
+            ServerInstructions = Instructions,
+            ToolCollection =
+            [
+                CreateTool(ListLogsAsync, "list_logs", "List robot logs", true),
+                CreateTool(DownloadLogsAsync, "download_logs", "Download robot logs", false),
+                CreateTool(GetInfo, "get_info", "Get TechLogManager settings and log types", true),
+                CreateTool(GetCliHelpAsync, "get_cli_help", "Get the help of the tlm command line tool", true)
+            ]
+        };
+    }
+
+    private static McpServerTool CreateTool(Delegate method, string name, string title, bool readOnly)
+    {
+        return McpServerTool.Create(method, new McpServerToolCreateOptions
+        {
+            Name = name,
+            Title = title,
+            ReadOnly = readOnly,
+            Destructive = false,
+            UseStructuredContent = method.Method.ReturnType != typeof(Task<string>),
+            SerializerOptions = Json
+        });
+    }
+
+    [Description("Lists the logs on the robot and its Limelights, newest first, with their size, date (UTC), match " +
+                 "info (if recorded during an FMS match) and location. If a log type or a Limelight could not be " +
+                 "listed, it is reported in 'errors' and the other logs are still returned.")]
+    private async Task<LogList> ListLogsAsync(
+        [Description(SourcesDescription)]
+        LogSource[]? sources = null,
+        [Description("Only include logs recorded during an FMS match")]
+        bool matchesOnly = false,
+        [Description("Only the N newest logs")]
+        int? latest = null,
+        [Description("Robot address, 'host' or 'host:port' (default: see get_info)")]
+        string? host = null,
+        CancellationToken ct = default)
+    {
+        using var manager = await ConnectAsync(host, ct);
+        var result = await manager.ListAsync(SourcesOrAll(sources), ct);
+        var logs = LogSelection.Select(result.Entries, matchesOnly: matchesOnly, latest: latest);
+        return new LogList(manager.Host, logs.Count, logs.Sum(l => l.Size ?? 0), logs, result.Errors);
+    }
+
+    [Description("Downloads logs from the robot to this computer and returns the local paths. Select the logs with " +
+                 "'names', 'latest' or 'all'; 'sources' and 'matchesOnly' narrow the selection. A log that fails has " +
+                 "an 'error' and does not stop the others. Large logs can take minutes. Nothing is deleted from " +
+                 "the robot.")]
+    private async Task<DownloadReport> DownloadLogsAsync(
+        IProgress<ProgressNotificationValue> progress,
+        [Description("Names of the logs to download, as returned by list_logs")]
+        string[]? names = null,
+        [Description("Download the N newest logs that match the filters")]
+        int? latest = null,
+        [Description("Download every log that matches the filters")]
+        bool all = false,
+        [Description(SourcesDescription)]
+        LogSource[]? sources = null,
+        [Description("Only include logs recorded during an FMS match")]
+        bool matchesOnly = false,
+        [Description("Absolute path of the destination folder, created if needed (default: a new dated folder in the " +
+                     "repository location, see get_info)")]
+        string? destination = null,
+        [Description("Robot address, 'host' or 'host:port' (default: see get_info)")]
+        string? host = null,
+        CancellationToken ct = default)
+    {
+        if (names is not { Length: > 0 } && latest == null && !all)
+            throw new McpException("Nothing selected: pass 'names', 'latest' or 'all'");
+
+        if (string.IsNullOrWhiteSpace(destination))
+            destination = SettingsManager.Load().GetDefaultDestination()
+                          ?? throw new McpException("No destination: pass 'destination', or ask the user to set the " +
+                                                    "logs repository location in the TechLogManager app settings");
+        // The working directory of an MCP server is chosen by the client: a relative path would end up anywhere
+        else if (!Path.IsPathFullyQualified(destination))
+            throw new McpException($"'destination' must be an absolute path, got '{destination}'");
+
+        using var manager = await ConnectAsync(host, ct);
+        var listed = await manager.ListAsync(SourcesOrAll(sources), ct);
+
+        List<LogEntry> selected;
+        try
+        {
+            selected = LogSelection.Select(listed.Entries, names, matchesOnly, latest);
+        }
+        catch (ArgumentException ex)
+        {
+            // The log may be missing only because its source could not be listed
+            throw new McpException(string.Join("\n", [ex.Message, ..listed.Errors]));
+        }
+
+        using var reporter = new DownloadProgress(progress, selected);
+        var results = await manager.DownloadManyAsync(selected, destination, reporter.Report, ct);
+        return new DownloadReport(manager.Host, destination, results.Count(r => r.Error == null),
+            results.Count(r => r.Error != null), results, listed.Errors);
+    }
+
+    [Description("Returns the TechLogManager settings (robot address, where downloads go by default), what each log " +
+                 "type is, where it is stored on the robot and how downloaded files are organized. Does not connect " +
+                 "to the robot.")]
+    private Info GetInfo()
+    {
+        var settings = SettingsManager.Load();
+        var directories = RobotLogs.LogDirectories;
+        return new Info(
+            Version,
+            defaultHost ?? settings.RobotHost,
+            string.IsNullOrWhiteSpace(settings.RepositoryLocation) ? null : settings.RepositoryLocation,
+            settings.GetDefaultDestination(),
+            SettingsManager.SettingsPath,
+            [
+                new SourceInfo(LogSource.Wpilog, "WPILib data logs (DataLogManager). Logs still being recorded " +
+                                                 "(WPILIB_TBD_*) are not listed.",
+                    directories, "{destination}/wpilog/{name}"),
+                new SourceInfo(LogSource.Hoot, "CTRE Phoenix signal logs, one subfolder per session on the robot",
+                    directories, "{destination}/hoot/{name}"),
+                new SourceInfo(LogSource.Limelight, "Limelight recordings, downloaded over HTTP from each Limelight " +
+                                                    $"named in {Limelight.LimelightListPath} on the robot",
+                    [], "{destination}/limelight/{limelight}/{recording}/ (video.avi, manifest.jsonl, bootlog.txt.gz)")
+            ]);
+    }
+
+    [Description("Returns the help text of 'tlm', the command line version of TechLogManager: its commands, or the " +
+                 "arguments and options of one command. Never run 'tlm delete' with --yes unless the user explicitly " +
+                 "asked to delete those logs.")]
+    private static async Task<string> GetCliHelpAsync(
+        [Description("Command to describe, e.g. 'download' (default: overview of every command)")]
+        string? command = null,
+        CancellationToken ct = default)
+    {
+        var root = Program.BuildRootCommand();
+        if (!string.IsNullOrWhiteSpace(command) && root.Subcommands.All(c => c.Name != command))
+            throw new McpException($"Unknown command '{command}' (expected " +
+                                   $"{string.Join(", ", root.Subcommands.Select(c => c.Name))})");
+
+        await using var output = new StringWriter();
+        string[] args = string.IsNullOrWhiteSpace(command) ? ["--help"] : [command, "--help"];
+        await root.Parse(args).InvokeAsync(new InvocationConfiguration { Output = output, Error = output }, ct);
+        return $"{output.ToString().TrimEnd()}\n\nThis tlm executable: {Environment.ProcessPath}";
+    }
+
+    private async Task<LogManager> ConnectAsync(string? host, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(host)) host = defaultHost ?? SettingsManager.Load().RobotHost;
+        LogManager? manager = null;
+        try
+        {
+            manager = new LogManager(host, Console.Error.WriteLine); // throws if the port is invalid
+            await manager.ConnectAsync(ct);
+            return manager;
+        }
+        catch (Exception ex)
+        {
+            manager?.Dispose();
+            if (ct.IsCancellationRequested) throw;
+            // Only the message of McpExceptions is sent to the client
+            throw new McpException($"{ex.Message}. This computer must be on the robot's network and the robot turned on.");
+        }
+    }
+
+    private static IEnumerable<LogSource> SourcesOrAll(LogSource[]? sources)
+    {
+        return sources is { Length: > 0 } ? sources : Enum.GetValues<LogSource>();
+    }
+
+    /// <summary>
+    /// Sends the total progress of a download to the client, at most twice per second. Some clients give up on a tool
+    /// call that reports nothing for a while.
+    /// </summary>
+    private sealed class DownloadProgress(IProgress<ProgressNotificationValue> progress, List<LogEntry> entries)
+        : IDisposable
+    {
+        private static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(500);
+
+        private readonly Dictionary<string, long> _bytes = [];
+        private readonly Lock _lock = new();
+        private readonly long _total = entries.Sum(e => e.Size ?? 0);
+        private bool _finished;
+        private long _lastReport = Environment.TickCount64;
+        private long _lastSum;
+
+        /// <summary>Reports that arrive after the end of the download (they come from other threads) are ignored.</summary>
+        public void Dispose()
+        {
+            lock (_lock) _finished = true;
+        }
+
+        public void Report(LogEntry entry, long bytes)
+        {
+            lock (_lock)
+            {
+                // Reports can arrive out of order, the progress must only increase
+                _bytes[entry.Name] = Math.Max(bytes, _bytes.GetValueOrDefault(entry.Name));
+                var sum = _bytes.Values.Sum();
+                var now = Environment.TickCount64;
+                if (_finished || sum <= _lastSum || now - _lastReport < Interval.TotalMilliseconds) return;
+
+                _lastReport = now;
+                _lastSum = sum;
+                progress.Report(new ProgressNotificationValue
+                {
+                    Progress = sum,
+                    Total = _total >= sum ? _total : null,
+                    Message = $"{entry.Name} ({entries.IndexOf(entry) + 1}/{entries.Count}), " +
+                              $"{sum / 1024 / 1024} of {_total / 1024 / 1024} MB"
+                });
+            }
+        }
+    }
+
+    internal sealed record LogList(string Host, int Count, long TotalSize, List<LogEntry> Logs, List<string> Errors);
+
+    internal sealed record DownloadReport(
+        string Host,
+        string Destination,
+        int Downloaded,
+        int Failed,
+        List<DownloadResult> Logs,
+        List<string> Errors);
+
+    internal sealed record Info(
+        string Version,
+        string RobotHost,
+        string? RepositoryLocation,
+        string? DefaultDestination,
+        string SettingsPath,
+        List<SourceInfo> Sources);
+
+    internal sealed record SourceInfo(LogSource Source, string Description, string[] RobotDirectories, string LocalPath);
+}
