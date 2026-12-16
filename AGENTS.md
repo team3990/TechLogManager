@@ -1,0 +1,151 @@
+# TechLogManager
+
+Tool for FRC team 3990 to list, download and delete robot logs from a **2027 Systemcore** robot (no roboRIO support),
+and to crop and merge local .wpilog files.
+Desktop app (Avalonia) + CLI (`tlm`) + MCP server (`tlm mcp`), all thin layers over a shared core library. .NET 11.
+
+The previous version (roboRIO + Driver Station logs, SCP, GUI only, releases up to v2.1.0) is on the `old` branch. Do
+not reuse its `DownloadAll` helpers: the hoot one deletes the logs, the Driver Station one never worked.
+
+**Every feature that reads the content of logs must work with both 2026 and 2027 logs** (the robot connection is 2027
+only). The entry names and types changed, see "Content of .wpilog files". Test with both.
+
+## Layout
+
+```
+TechLogManager.slnx
+src/TechLogManager.Core/      all the logic, no UI dependency
+  LogManager.cs               facade used by the GUI, the CLI and the MCP server: Connect, List, Download, Delete
+  LogSelection.cs             names / filter / latest selection, shared by the CLI and the MCP server
+  LogFilter.cs                matches only / event / match filter (e.g. Q15 or BCVI_Q15), used by LogSelection
+  RobotConnection.cs          SFTP (SSH.NET) to the Systemcore, user/password systemcore/systemcore
+  RobotLogs.cs                .wpilog and .hoot files in /home/systemcore/logs and /U/logs
+  Limelight.cs                Limelight recordings over HTTP (port 5807)
+  LogFileNames.cs             dates / match info parsed from file names
+  WpilogFile.cs               reads and writes .wpilog records
+  EnabledPeriod.cs            finds when the robot was enabled for the match, in 2026 and 2027 logs
+  WpilogEditor.cs             crop and merge (replaces the team's logUtils Python scripts)
+  LocalLogs.cs                finds local logs from patterns / match types, for crop and merge
+  LocalFile.cs                writes downloads to *.part, then renames them
+  LogEntry.cs                 LogEntry record, LogSource / MatchType enums, MatchInfo
+  SettingsManager.cs          %AppData%/TechLogManager/settings.json (RobotHost, RepositoryLocation), shared by GUI, CLI and MCP
+src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow); Utils.cs has GUI-only helpers
+src/TechLogManager.Cli/       System.CommandLine CLI, assembly name "tlm"
+  McpLogServer.cs             MCP server over stdio ('tlm mcp', ModelContextProtocol.Core package)
+tests/TechLogManager.Core.Tests/  xunit.v3 tests (file name parsing, unique names, selection and filter, crop and merge, Limelight with a fake HTTP handler)
+tests/TechLogManager.Cli.Tests/   MCP server tests, with a real MCP client over in-memory pipes
+global.json                   makes `dotnet test` use Microsoft.Testing.Platform (required by xunit.v3)
+logsSample/                   real sample logs, NOT committed (gitignored); used by a test if present
+```
+
+## Commands
+
+```shell
+dotnet build TechLogManager.slnx
+dotnet test --solution TechLogManager.slnx
+dotnet run --project src/TechLogManager.Cli -- list --json
+```
+
+## Log sources and conventions
+
+- **wpilog**: WPILib `DataLogManager`, names are `WPILIB_yyyyMMdd_HHmmss.wpilog`, or
+  `WPILIB_yyyyMMdd_HHmmss_{event}_{P|Q|E}{match}.wpilog` when the FMS is connected. The date is **UTC**.
+  `WPILIB_TBD_*.wpilog` files (DS not connected yet / still recording) are skipped. Before 2027 the prefix was `FRC_`,
+  it is accepted too.
+- **hoot**: CTRE, `{session start}/yyyy-MM-dd_HH-mm-ss.hoot` (one subfolder per session). The date is the robot's
+  **local time**; it is parsed with this computer's time zone. The file header also has the UTC Unix time at
+  offset 0x48 (undocumented, used only by a test to check the parsing).
+  During a match, CTRE puts the event and match at the start of the file name and names the session folder after the
+  match (on Systemcore since Phoenix 26.70.0-alpha-2, see https://api.ctr-electronics.com/changelog). The exact
+  separators are not documented and we have no real sample yet, so the date is accepted anywhere in the name.
+- **limelight**: the robot code writes the Limelight names to `/home/systemcore/limelights.json`
+  (JSON array of host names without `.local`). Endpoints on `http://{name}.local:5807`: `GET /videolist`,
+  `GET /recording/{name}.avi` (+ `_manifest.jsonl`, `_bootlog.txt.gz`), `DELETE /delete-video?name={name}.avi`.
+  These are undocumented: the delete endpoint has not been tested on a real Limelight.
+- **Match info**: `LogFileNames.FindMatch` looks for `{EVENT}_{P|Q|E}{number}` in the file name, then in its folders (up to
+  the log folder), for every log type. Only upper case events with a letter, to avoid false positives (`test_P1`, dates).
+- Dates in `LogEntry` are UTC `DateTimeOffset`s (file modification time if the name has no date); displayed in local time.
+- If a log type (or a single Limelight) fails to list, the others are still listed (`ListResult.Errors`).
+- `LogEntry.Name` is unique (it selects logs in the CLI and is the local file name): `LogManager.MakeNamesUnique` adds
+  `_2` to a log that is both in the internal storage and on the USB stick. `RemotePath` keeps the real path.
+- Downloads go to `{dest}/wpilog/`, `{dest}/hoot/`, `{dest}/limelight/{limelight}/{recording}/`.
+  Files are written to `*.part` then renamed, so an interrupted download never looks complete.
+- The robot is often turned off during a transfer. SFTP answers time out after 15 s, then the connection is closed so
+  the next logs fail right away; Limelight requests time out after 10 s.
+- `HttpClient` timeouts are `OperationCanceledException`s: to tell them from a real cancellation, catch with
+  `when (!ct.IsCancellationRequested)`, not `when (ex is not OperationCanceledException)`.
+- Deleting the last hoot file of a session also deletes its (empty) session folder.
+
+## Content of .wpilog files
+
+- **When the robot is enabled** (`EnabledPeriod`), by priority when a log has several:
+  - 2027: `NT:/DriverStation/ControlWord`, type `struct:ControlWord`. It is a bit-field, the position of `enabled` is
+    read from the schema in the log because it could change.
+  - 2026: `DS:enabled` (`DriverStation.startDataLog`, or DogLog `withCaptureDs`) or `/DriverStation/Enabled`
+    (AdvantageKit), then bit 0 of `NT:/FMSInfo/FMSControlData`.
+  - 2026, last choice: DogLog's `/Robot/SystemStats/RSLState`. It blinks when enabled, so it is up to half a second off.
+    The BCVI logs only have this one.
+- The robot is disabled between auto and teleop: only 20 s without being enabled is the end of the match.
+- Records are **not** in timestamp order (up to 1.5 s late, 35 s in 2027 logs): never stop at the first late one.
+- Other 2027 changes seen in the logs: `SwerveModuleState` is now `SwerveModuleVelocity`, `ChassisSpeeds` is now
+  `ChassisVelocities`, and the telemetry is in `NT:/Telemetry/...` instead of `/Robot/...`.
+- Cropped logs were compared with logUtils' output: identical when the log only has `RSLState`.
+- The MCP merge tool does not replace existing files (an agent could pick any path), the CLI does.
+
+## GUI behaviour
+
+- One operation at a time (`MainWindow.SetBusy`): a discovery replaces the connection used by downloads and deletes.
+- `RunOnLogs` runs every download / delete, single or bulk, and reports the failures in one dialog at the end.
+- Deleting always asks for confirmation.
+- Opening the settings must not close the connection (the discovered logs still need it).
+
+## MCP server
+
+- **No delete tool**: the user asked for every feature except deleting logs. A test checks the list of tools.
+- It is in the CLI project so there is only one executable, and `get_cli_help` can return the real help.
+- stdout is the protocol: never write to it from anything `tlm mcp` runs (logs go to stderr).
+- Each tool call opens its own connection (calls can run in parallel and the robot can be turned off between two).
+- Only the message of `McpException`s reaches the client, other exceptions become "An error occurred invoking ...".
+- Downloads send progress notifications, because some clients give up on a silent tool call.
+- A relative destination is refused: the client chooses the working directory of the server.
+
+## Using the CLI to get logs (for AI agents)
+
+If the `techlogmanager` MCP server is configured, use its tools instead.
+
+
+stdout only has the result (use `--json`), progress and errors go to stderr.
+Exit codes: 0 ok, 1 failure, 2 invalid usage (nothing selected, unknown name, `delete` without `--yes`).
+
+```shell
+tlm list --json                                # what is on the robot, newest first
+tlm list --matches --source wpilog --json      # FMS match logs only
+tlm list --match BCVI_Q15 --json               # every log of a match (--event BCVI for an event)
+tlm download --latest 2 --source wpilog --dest <dir> --json   # prints the local paths
+tlm download <name> <name> --dest <dir>
+```
+
+- Default host is `robot.local` (or the GUI setting); `--host` accepts `host` or `host:port`.
+  Over USB the Systemcore is `172.26.0.1` (Windows) / `172.27.0.1` (Linux/macOS).
+- The computer must be on the robot's network; if `tlm` cannot connect, say so instead of retrying.
+- **Never run `tlm delete ... --yes` unless the user explicitly asked to delete those logs.**
+- `tlm crop` and `tlm merge` work on local files, without the robot. For analysis (statistics, battery, ...), see
+  https://github.com/TripleHelixProgramming/wpilog-mcp: it reads 2026 and 2027 logs, but in 2027 logs the entries often
+  have to be named explicitly, and it does not find the match phases.
+
+## Testing without a robot
+
+Any SFTP server works if it exposes `/home/systemcore/logs` and accepts systemcore/systemcore. For example the
+`sftpserver` Python package (`pip install sftpserver`), run from a folder containing `home/systemcore/logs/...`:
+`sftpserver --host 127.0.0.1 --port 3373 --keyfile <rsa key>`, then `tlm --host 127.0.0.1:3373 list`.
+
+Limelights can be faked with an HTTP proxy that answers the requests to `http://{name}.local:5807`: `HttpClient` uses
+the `http_proxy` environment variable. The GUI can be driven without a display with the `Avalonia.Headless` package.
+Set `XDG_CONFIG_HOME` (Linux) to use other settings than the real ones.
+
+## Code style
+
+- File-scoped namespace `TechLogManager` everywhere (CLI: `TechLogManager.Cli`), nullable enabled, implicit usings.
+- Core reports progress through the `Action<string> log` given to `LogManager` (GUI: console, CLI and MCP: stderr), never
+  writes to stdout.
+- Keep UI code out of Core; the GUI, CLI and MCP server must stay thin.
