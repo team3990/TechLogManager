@@ -47,6 +47,12 @@ public sealed class McpLogServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Instructions_SayHowToAnalyzeLogs()
+    {
+        Assert.Contains("wpilog-mcp", _client.ServerInstructions);
+    }
+
+    [Fact]
     public async Task GetInfo_DescribesEveryLogType()
     {
         var (isError, text) = await CallAsync("get_info");

@@ -122,6 +122,25 @@ It uses the same settings as the desktop app. The robot address and the destinat
 
 An agent that can also run shell commands could still run `tlm delete` itself: the MCP server only limits its own tools.
 
+### Review the logs with an AI agent
+
+TechLogManager gets the logs, but does not analyze them. For that, we recommend
+[wpilog-mcp](https://github.com/TripleHelixProgramming/wpilog-mcp), a free MCP server made by FRC team 2363 (Triple
+Helix): battery, motor currents, swerve, CAN bus, vision... With both servers, you can ask for example:
+
+> Download the logs of BCVI Q15 from the robot and tell me if we had battery problems.
+
+1. Install it: as a [VS Code extension](https://marketplace.visualstudio.com/items?itemName=TripleHelixProgramming.wpilog-analyzer),
+   or [without VS Code](https://github.com/TripleHelixProgramming/wpilog-mcp/blob/main/doc/STANDALONE.md). It needs
+   Java 17 or newer, which WPILib includes.
+2. Set its log directory to the logs repo location of TechLogManager (`logdir` in `~/.wpilog-mcp/servers.yaml`, or
+   **Log Directory** in the settings of the extension). It also searches the subfolders.
+3. Add it to your agent next to `tlm mcp`, as explained in its documentation.
+
+It reads `.wpilog` files, not `.hoot` ones. We tested version 0.9.1: with 2027 logs, it does not find when auto and
+teleop start, and you often have to tell the agent the names of the entries to look at. Check the important conclusions
+in AdvantageScope.
+
 ## Downloaded files
 
 ```

@@ -178,6 +178,9 @@ installation folder on Windows): delete them to start a test again, or the old v
 - Only the message of `McpException`s reaches the client, other exceptions become "An error occurred invoking ...".
 - Downloads send progress notifications, because some clients give up on a silent tool call.
 - A relative destination is refused: the client chooses the working directory of the server.
+- **Analysis is left to [wpilog-mcp](https://github.com/TripleHelixProgramming/wpilog-mcp)** (decided in #15): it is
+  recommended in the README and in the server's instructions, not bundled (Java, its own installer and updates) and not
+  forked. Agents should only mention it when the user wants a log analyzed.
 
 ## Using the CLI to get logs (for AI agents)
 
@@ -199,9 +202,9 @@ tlm download <name> <name> --dest <dir>
   Over USB the Systemcore is `172.26.0.1` (Windows) / `172.27.0.1` (Linux/macOS).
 - The computer must be on the robot's network; if `tlm` cannot connect, say so instead of retrying.
 - **Never run `tlm delete ... --yes` unless the user explicitly asked to delete those logs.**
-- `tlm crop` and `tlm merge` work on local files, without the robot. For analysis (statistics, battery, ...), see
-  https://github.com/TripleHelixProgramming/wpilog-mcp: it reads 2026 and 2027 logs, but in 2027 logs the entries often
-  have to be named explicitly, and it does not find the match phases.
+- `tlm crop` and `tlm merge` work on local files, without the robot. For analysis (statistics, battery, ...), use
+  wpilog-mcp. Version 0.9.1 reads 2026 and 2027 logs, but in 2027 logs the entries often have to be named explicitly, and
+  it does not find the match phases.
 
 ## Testing without a robot
 

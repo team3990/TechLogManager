@@ -24,6 +24,10 @@ internal sealed class McpLogServer(string? defaultHost)
         This computer must be on the robot's network. If the connection fails, tell the user instead of retrying.
         crop_logs and merge_logs work on .wpilog files already on this computer, without the robot.
         This server cannot delete logs.
+        It does not read what is in the logs. Only if the user wants a log analyzed: use the tools of the wpilog-mcp
+        server on the downloaded .wpilog files if you have them. If not, you can say once that it exists
+        (https://github.com/TripleHelixProgramming/wpilog-mcp). Do not mention it otherwise, and do not install it
+        unless the user asks.
         """;
 
     private const string SourcesDescription =
