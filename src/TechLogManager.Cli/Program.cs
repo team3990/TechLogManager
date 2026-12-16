@@ -5,7 +5,7 @@ using TechLogManager;
 
 namespace TechLogManager.Cli;
 
-// Command line version of TechLogManager.
+// Command line version of TechLogManager: logs of the robot (list, download, delete) and local logs (crop, merge).
 // stdout only contains the result (a table, or JSON with --json), progress and errors go to stderr.
 // Exit codes: 0 = success, 1 = something failed, 2 = invalid usage (nothing selected, unknown name, delete without --yes)
 internal static class Program
@@ -108,13 +108,55 @@ internal static class Program
             RunAsync(result, ct, (manager, entries, json, token) =>
                 DeleteAsync(manager, entries, json, result.GetValue(yesOption), token)));
 
+        var filesArgument = new Argument<string[]>("files")
+        {
+            Description = "Local .wpilog files, patterns (*_Q*.wpilog), or match types in the current folder: practice, " +
+                          "quals, elims (!quals = all except quals)",
+            Arity = ArgumentArity.OneOrMore
+        };
+        var startPadOption = new Option<int>("--start-pad")
+        {
+            Description = "Milliseconds to keep before the robot is enabled",
+            DefaultValueFactory = _ => (int)WpilogEditor.DefaultPadding.TotalMilliseconds
+        };
+        var endPadOption = new Option<int>("--end-pad")
+        {
+            Description = "Milliseconds to keep after the robot is disabled",
+            DefaultValueFactory = _ => (int)WpilogEditor.DefaultPadding.TotalMilliseconds
+        };
+        var cropCommand = new Command("crop",
+            "Keep only the match of local .wpilog files, in {name}-cropped.wpilog next to each one")
+        {
+            filesArgument, startPadOption, endPadOption
+        };
+        cropCommand.SetAction((result, ct) => CropAsync(result.GetValue(filesArgument)!,
+            TimeSpan.FromMilliseconds(result.GetValue(startPadOption)),
+            TimeSpan.FromMilliseconds(result.GetValue(endPadOption)), result.GetValue(JsonOption), ct));
+
+        var outputOption = new Option<string>("--output", "-o")
+        {
+            Description = "Merged .wpilog file (replaced if it exists)",
+            Required = true
+        };
+        var noCropOption = new Option<bool>("--no-crop")
+        {
+            Description = "Merge the whole logs instead of only the matches"
+        };
+        var mergeCommand = new Command("merge",
+            "Put local .wpilog files one after the other in a single one, in the given order")
+        {
+            filesArgument, outputOption, noCropOption
+        };
+        mergeCommand.SetAction((result, ct) => MergeAsync(result.GetValue(filesArgument)!,
+            result.GetValue(outputOption)!, !result.GetValue(noCropOption), result.GetValue(JsonOption), ct));
+
         var mcpCommand = new Command("mcp",
-            "Run an MCP server on stdin/stdout, so AI agents can list and download logs (they cannot delete them)");
+            "Run an MCP server on stdin/stdout, so AI agents can list, download, crop and merge logs (they cannot delete them)");
         mcpCommand.SetAction((result, ct) => McpLogServer.RunAsync(result.GetValue(HostOption), ct));
 
-        return new RootCommand("TechLogManager: list, download and delete robot logs (Systemcore + Limelight)")
+        return new RootCommand("TechLogManager: list, download and delete robot logs (Systemcore + Limelight), crop and merge local logs")
         {
-            HostOption, JsonOption, listCommand, downloadCommand, deleteCommand, mcpCommand
+            HostOption, JsonOption, listCommand, downloadCommand, deleteCommand, cropCommand, mergeCommand, mcpCommand
         };
     }
 
@@ -263,6 +305,75 @@ internal static class Program
         Console.Error.WriteLine($"Deleted {results.Count(r => r.Error == null)}/{results.Count} log(s)");
         return results.All(r => r.Error == null) ? Success : Failure;
     }
+
+    private static async Task<int> CropAsync(string[] patterns, TimeSpan startPadding, TimeSpan endPadding, bool json,
+        CancellationToken ct)
+    {
+        if (FindLocalLogs(patterns) is not { } files) return Usage;
+
+        var results = new List<CropResult>();
+        foreach (var file in files)
+            try
+            {
+                Console.Error.WriteLine($"Cropping {file}...");
+                results.Add(new CropResult(file, await WpilogEditor.CropAsync(file, startPadding, endPadding, ct), null));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                Console.Error.WriteLine($"Error cropping {file}: {ex.Message}");
+                results.Add(new CropResult(file, null, ex.Message));
+            }
+
+        if (json) Console.WriteLine(JsonSerializer.Serialize(results, Json));
+        else
+            foreach (var r in results.Where(r => r.Path != null))
+                Console.WriteLine(r.Path);
+
+        Console.Error.WriteLine($"Cropped {results.Count(r => r.Error == null)}/{results.Count} log(s)");
+        return results.All(r => r.Error == null) ? Success : Failure;
+    }
+
+    private static async Task<int> MergeAsync(string[] patterns, string output, bool crop, bool json,
+        CancellationToken ct)
+    {
+        if (FindLocalLogs(patterns) is not { } files) return Usage;
+
+        output = Path.GetFullPath(output);
+        List<string> warnings;
+        try
+        {
+            warnings = await WpilogEditor.MergeAsync(files, output, crop, Console.Error.WriteLine, ct);
+        }
+        catch (ArgumentException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return Usage;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Console.Error.WriteLine($"Error merging: {ex.Message}");
+            return Failure;
+        }
+
+        Console.WriteLine(json ? JsonSerializer.Serialize(new { Path = output, Logs = files, Warnings = warnings }, Json) : output);
+        Console.Error.WriteLine($"Merged {files.Count} log(s)");
+        return Success;
+    }
+
+    private static List<string>? FindLocalLogs(string[] patterns)
+    {
+        try
+        {
+            return LocalLogs.Find(patterns, Environment.CurrentDirectory);
+        }
+        catch (FileNotFoundException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return null;
+        }
+    }
+
+    private sealed record CropResult(string Log, string? Path, string? Error);
 
     private sealed record DeleteResult(string Name, LogSource Source, string? Error);
 }

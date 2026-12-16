@@ -1,10 +1,14 @@
 # TechLogManager
 
-Tool for FRC team 3990 to list, download and delete robot logs from a **2027 Systemcore** robot (no roboRIO support).
+Tool for FRC team 3990 to list, download and delete robot logs from a **2027 Systemcore** robot (no roboRIO support),
+and to crop and merge local .wpilog files.
 Desktop app (Avalonia) + CLI (`tlm`) + MCP server (`tlm mcp`), all thin layers over a shared core library. .NET 11.
 
 The previous version (roboRIO + Driver Station logs, SCP, GUI only, releases up to v2.1.0) is on the `old` branch. Do
 not reuse its `DownloadAll` helpers: the hoot one deletes the logs, the Driver Station one never worked.
+
+**Every feature that reads the content of logs must work with both 2026 and 2027 logs** (the robot connection is 2027
+only). The entry names and types changed, see "Content of .wpilog files". Test with both.
 
 ## Layout
 
@@ -18,13 +22,17 @@ src/TechLogManager.Core/      all the logic, no UI dependency
   RobotLogs.cs                .wpilog and .hoot files in /home/systemcore/logs and /U/logs
   Limelight.cs                Limelight recordings over HTTP (port 5807)
   LogFileNames.cs             dates / match info parsed from file names
+  WpilogFile.cs               reads and writes .wpilog records
+  EnabledPeriod.cs            finds when the robot was enabled for the match, in 2026 and 2027 logs
+  WpilogEditor.cs             crop and merge (replaces the team's logUtils Python scripts)
+  LocalLogs.cs                finds local logs from patterns / match types, for crop and merge
   LocalFile.cs                writes downloads to *.part, then renames them
   LogEntry.cs                 LogEntry record, LogSource / MatchType enums, MatchInfo
   SettingsManager.cs          %AppData%/TechLogManager/settings.json (RobotHost, RepositoryLocation), shared by GUI, CLI and MCP
 src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow); Utils.cs has GUI-only helpers
 src/TechLogManager.Cli/       System.CommandLine CLI, assembly name "tlm"
   McpLogServer.cs             MCP server over stdio ('tlm mcp', ModelContextProtocol.Core package)
-tests/TechLogManager.Core.Tests/  xunit.v3 tests (file name parsing, unique names, selection and filter, Limelight with a fake HTTP handler)
+tests/TechLogManager.Core.Tests/  xunit.v3 tests (file name parsing, unique names, selection and filter, crop and merge, Limelight with a fake HTTP handler)
 tests/TechLogManager.Cli.Tests/   MCP server tests, with a real MCP client over in-memory pipes
 global.json                   makes `dotnet test` use Microsoft.Testing.Platform (required by xunit.v3)
 logsSample/                   real sample logs, NOT committed (gitignored); used by a test if present
@@ -68,6 +76,22 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   `when (!ct.IsCancellationRequested)`, not `when (ex is not OperationCanceledException)`.
 - Deleting the last hoot file of a session also deletes its (empty) session folder.
 
+## Content of .wpilog files
+
+- **When the robot is enabled** (`EnabledPeriod`), by priority when a log has several:
+  - 2027: `NT:/DriverStation/ControlWord`, type `struct:ControlWord`. It is a bit-field, the position of `enabled` is
+    read from the schema in the log because it could change.
+  - 2026: `DS:enabled` (`DriverStation.startDataLog`, or DogLog `withCaptureDs`) or `/DriverStation/Enabled`
+    (AdvantageKit), then bit 0 of `NT:/FMSInfo/FMSControlData`.
+  - 2026, last choice: DogLog's `/Robot/SystemStats/RSLState`. It blinks when enabled, so it is up to half a second off.
+    The BCVI logs only have this one.
+- The robot is disabled between auto and teleop: only 20 s without being enabled is the end of the match.
+- Records are **not** in timestamp order (up to 1.5 s late, 35 s in 2027 logs): never stop at the first late one.
+- Other 2027 changes seen in the logs: `SwerveModuleState` is now `SwerveModuleVelocity`, `ChassisSpeeds` is now
+  `ChassisVelocities`, and the telemetry is in `NT:/Telemetry/...` instead of `/Robot/...`.
+- Cropped logs were compared with logUtils' output: identical when the log only has `RSLState`.
+- The MCP merge tool does not replace existing files (an agent could pick any path), the CLI does.
+
 ## GUI behaviour
 
 - One operation at a time (`MainWindow.SetBusy`): a discovery replaces the connection used by downloads and deletes.
@@ -105,8 +129,9 @@ tlm download <name> <name> --dest <dir>
   Over USB the Systemcore is `172.26.0.1` (Windows) / `172.27.0.1` (Linux/macOS).
 - The computer must be on the robot's network; if `tlm` cannot connect, say so instead of retrying.
 - **Never run `tlm delete ... --yes` unless the user explicitly asked to delete those logs.**
-- Analysing the content of .wpilog files (crop, merge, ...) is done with the separate wpilogUtils Python repo
-  (`../wpilogUtils`), not here.
+- `tlm crop` and `tlm merge` work on local files, without the robot. For analysis (statistics, battery, ...), see
+  https://github.com/TripleHelixProgramming/wpilog-mcp: it reads 2026 and 2027 logs, but in 2027 logs the entries often
+  have to be named explicitly, and it does not find the match phases.
 
 ## Testing without a robot
 

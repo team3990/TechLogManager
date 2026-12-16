@@ -42,7 +42,7 @@ public sealed class McpLogServerTests : IAsyncLifetime
     {
         var tools = await _client.ListToolsAsync(cancellationToken: Ct);
 
-        Assert.Equal(["download_logs", "get_cli_help", "get_info", "list_logs"], tools.Select(t => t.Name).Order());
+        Assert.Equal(["crop_logs", "download_logs", "get_cli_help", "get_info", "list_logs", "merge_logs"], tools.Select(t => t.Name).Order());
         Assert.All(tools, t => Assert.False(t.ProtocolTool.Annotations!.DestructiveHint));
     }
 
@@ -79,6 +79,28 @@ public sealed class McpLogServerTests : IAsyncLifetime
         (isError, text) = await CallAsync("download_logs", new() { ["all"] = true, ["destination"] = "logs" });
         Assert.True(isError);
         Assert.Contains("absolute path", text);
+    }
+
+    [Fact]
+    public async Task Merge_RefusesUnsafeOutputs()
+    {
+        var existing = Path.GetTempFileName();
+        var log = Path.ChangeExtension(existing, ".wpilog");
+        File.Move(existing, log);
+        try
+        {
+            foreach (var (output, error) in new[]
+                         { ("merged.wpilog", "absolute"), (existing, "must be a .wpilog"), (log, "already exists") })
+            {
+                var (isError, text) = await CallAsync("merge_logs", new() { ["files"] = new[] { log }, ["output"] = output });
+                Assert.True(isError);
+                Assert.Contains(error, text);
+            }
+        }
+        finally
+        {
+            File.Delete(log);
+        }
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 # TechLogManager
 
-Lists, downloads and deletes the logs of a 2027 FRC robot (Systemcore):
+Lists, downloads and deletes the logs of a 2027 FRC robot (Systemcore), and crops and merges `.wpilog` files:
 
 | Type      | What                                   | Where                                                         |
 |-----------|----------------------------------------|---------------------------------------------------------------|
@@ -49,10 +49,28 @@ Common options: `--host` (robot address), `--json`. Run `tlm --help` or `tlm <co
 Exit codes: `0` success, `1` something failed (connection, a log type could not be listed, a download/delete failed),
 `2` invalid usage (nothing selected, unknown log name, `delete` without `--yes`).
 
+### Crop and merge
+
+These commands work on `.wpilog` files already on the computer, from 2026 and 2027 robots. They replace
+[logUtils](https://github.com/team3990/logUtils).
+
+```shell
+tlm crop log1.wpilog log2.wpilog          # keeps only the match, in log1-cropped.wpilog and log2-cropped.wpilog
+tlm crop quals --start-pad 3000           # every qualification match of the current folder, 3 s before the match
+tlm merge quals -o all-quals.wpilog       # one log with every qualification match, cropped
+tlm merge a.wpilog b.wpilog -o ab.wpilog --no-crop
+```
+
+- The match goes from the first time the robot is enabled until it stays disabled for 20 s. By default, 5 s are kept
+  before and after (`--start-pad`, `--end-pad`, in milliseconds).
+- Files can be names, patterns (`*_Q*.wpilog`), or `practice`, `quals`, `elims` (`!quals` for everything else; in bash,
+  write `'!quals'`).
+- The original logs are never modified. In a merged log, the `logname` entry has the name of the current log.
+
 ## MCP server (AI agents)
 
 `tlm mcp` is a local (stdio) [MCP](https://modelcontextprotocol.io) server: an AI agent on this computer can list and
-download the robot's logs. It cannot delete them.
+download the robot's logs, and crop and merge local ones. It cannot delete them.
 
 For Claude Code:
 
@@ -74,6 +92,8 @@ For the clients configured with a JSON file:
 |-----------------|-------------------------------------------------------------------------------------------|
 | `list_logs`     | Lists the logs (size, date, match, location), filtered by type, event, match, N newest     |
 | `download_logs` | Downloads logs by name, the N newest, or all, with the same filters; returns the paths     |
+| `crop_logs`     | Keeps only the match of local `.wpilog` files                                             |
+| `merge_logs`    | Puts local `.wpilog` files one after the other in a new one                               |
 | `get_info`      | Settings, log types, where they are on the robot and how downloaded files are organized    |
 | `get_cli_help`  | Help of the `tlm` command line tool                                                       |
 

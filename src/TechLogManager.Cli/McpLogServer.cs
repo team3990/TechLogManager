@@ -10,7 +10,7 @@ using ModelContextProtocol.Server;
 namespace TechLogManager.Cli;
 
 /// <summary>
-/// MCP server ('tlm mcp'): lets AI agents list and download logs. Deleting is deliberately not available.
+/// MCP server ('tlm mcp'): lets AI agents list, download, crop and merge logs. Deleting is deliberately not available.
 /// stdout is reserved for the protocol, everything else goes to stderr.
 /// </summary>
 /// <param name="defaultHost">Robot address when a tool call has none (default: the GUI setting).</param>
@@ -22,6 +22,7 @@ internal sealed class McpLogServer(string? defaultHost)
         Call list_logs to see what is on the robot, then download_logs with the names you need (or latest / all).
         Logs can be hundreds of MB: check the sizes and only download what is needed.
         This computer must be on the robot's network. If the connection fails, tell the user instead of retrying.
+        crop_logs and merge_logs work on .wpilog files already on this computer, without the robot.
         This server cannot delete logs.
         """;
 
@@ -67,6 +68,8 @@ internal sealed class McpLogServer(string? defaultHost)
             [
                 CreateTool(ListLogsAsync, "list_logs", "List robot logs", true),
                 CreateTool(DownloadLogsAsync, "download_logs", "Download robot logs", false),
+                CreateTool(CropLogsAsync, "crop_logs", "Crop local logs to the match", false),
+                CreateTool(MergeLogsAsync, "merge_logs", "Merge local logs", false),
                 CreateTool(GetInfo, "get_info", "Get TechLogManager settings and log types", true),
                 CreateTool(GetCliHelpAsync, "get_cli_help", "Get the help of the tlm command line tool", true)
             ]
@@ -168,6 +171,69 @@ internal sealed class McpLogServer(string? defaultHost)
         var results = await manager.DownloadManyAsync(selected, destination, reporter.Report, ct);
         return new DownloadReport(manager.Host, destination, results.Count(r => r.Error == null),
             results.Count(r => r.Error != null), results, listed.Errors);
+    }
+
+    [Description("Keeps only the match (from when the robot is enabled until it stays disabled) of .wpilog files on this " +
+                 "computer. Each one is written to '{name}-cropped.wpilog' next to the original, which is not modified. " +
+                 "The timestamps of a cropped log start at 0.")]
+    private static async Task<CropReport> CropLogsAsync(
+        [Description("Absolute paths of the .wpilog files")]
+        string[] files,
+        [Description("Milliseconds to keep before the robot is enabled")]
+        int startPadMs = 5000,
+        [Description("Milliseconds to keep after the robot is disabled")]
+        int endPadMs = 5000,
+        CancellationToken ct = default)
+    {
+        RequireAbsolute(files);
+        var results = new List<CroppedLog>();
+        foreach (var file in files)
+            try
+            {
+                results.Add(new CroppedLog(file, await WpilogEditor.CropAsync(file,
+                    TimeSpan.FromMilliseconds(startPadMs), TimeSpan.FromMilliseconds(endPadMs), ct), null));
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                results.Add(new CroppedLog(file, null, ex.Message));
+            }
+
+        return new CropReport(results.Count(r => r.Error == null), results.Count(r => r.Error != null), results);
+    }
+
+    [Description("Puts .wpilog files of this computer one after the other in a single new one, in the given order. " +
+                 "The 'logname' entry of the merged log has the name of the current log.")]
+    private static async Task<MergeReport> MergeLogsAsync(
+        [Description("Absolute paths of the .wpilog files, in order")]
+        string[] files,
+        [Description("Absolute path of the merged .wpilog file. It must not exist.")]
+        string output,
+        [Description("Keep only the match of each log (false: the whole logs)")]
+        bool crop = true,
+        CancellationToken ct = default)
+    {
+        RequireAbsolute([..files, output]);
+        // An agent must not be able to replace any file of the computer
+        if (!output.EndsWith(".wpilog", StringComparison.OrdinalIgnoreCase))
+            throw new McpException("'output' must be a .wpilog file");
+        if (Path.Exists(output)) throw new McpException($"{output} already exists");
+
+        try
+        {
+            var warnings = await WpilogEditor.MergeAsync(files, output, crop, Console.Error.WriteLine, ct);
+            return new MergeReport(output, files.Length, new FileInfo(output).Length, warnings);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            throw new McpException(ex.Message);
+        }
+    }
+
+    private static void RequireAbsolute(IEnumerable<string> paths)
+    {
+        foreach (var path in paths)
+            if (!Path.IsPathFullyQualified(path))
+                throw new McpException($"Paths must be absolute, got '{path}'");
     }
 
     [Description("Returns the TechLogManager settings (robot address, where downloads go by default), what each log " +
@@ -304,6 +370,12 @@ internal sealed class McpLogServer(string? defaultHost)
         int Failed,
         List<DownloadResult> Logs,
         List<string> Errors);
+
+    internal sealed record CropReport(int Cropped, int Failed, List<CroppedLog> Logs);
+
+    internal sealed record CroppedLog(string Log, string? Path, string? Error);
+
+    internal sealed record MergeReport(string Path, int LogCount, long Size, List<string> Warnings);
 
     internal sealed record Info(
         string Version,
