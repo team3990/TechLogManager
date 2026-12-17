@@ -17,11 +17,21 @@ public static class DownloadedLogs
     {
         var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 8, IgnoreInaccessible = true };
         var entries = new DirectoryInfo(folder).EnumerateFiles("*", options)
+            .Where(f => !IsHidden(Path.GetRelativePath(folder, f.FullName)))
             .Select(CreateEntry)
             .OfType<LogEntry>()
             .OrderBy(e => e.RemotePath, StringComparer.Ordinal)
             .DistinctBy(e => (e.Source, e.Name, e.Size));
         return LogManager.SortAndNameLogs(entries);
+    }
+
+    /// <summary>
+    /// .git and others: <see cref="EnumerationOptions"/> already skips them on Linux and macOS, but for Windows a dot does
+    /// not mean hidden.
+    /// </summary>
+    private static bool IsHidden(string relativePath)
+    {
+        return relativePath.Split(Path.DirectorySeparatorChar).Any(name => name.StartsWith('.'));
     }
 
     private static LogEntry? CreateEntry(FileInfo file)
