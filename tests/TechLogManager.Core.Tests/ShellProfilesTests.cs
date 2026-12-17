@@ -75,4 +75,38 @@ public sealed class ShellProfilesTests : IDisposable
 
         Assert.Empty(Add([shell], shell));
     }
+
+    [Theory]
+    [InlineData("/bin/zsh", "path+=(~/.local/bin)")]
+    [InlineData("/bin/zsh", "export PATH=$HOME/.local/bin/:$PATH")]
+    [InlineData("/bin/tcsh", "set path = ($path ~/.local/bin)")]
+    [InlineData("/usr/bin/fish", "fish_add_path ~/.local/bin")]
+    public void AlreadyInThePath_ChangesNothing(string shell, string line)
+    {
+        Write(FileOf(shell), $"{line}\n");
+
+        Assert.Empty(Add([shell], shell));
+    }
+
+    [Theory]
+    [InlineData("/bin/zsh", "eval \"$('$HOME'/.local/bin/gallide --init)\"")] // from a real .zshrc
+    [InlineData("/bin/zsh", "# export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH")] // Oh My Zsh
+    [InlineData("/bin/zsh", "export TOOL_PATH=~/.local/bin/tool")]
+    [InlineData("/usr/bin/fish", "  # fish_add_path ~/.local/bin")]
+    public void FolderMentionedButNotInThePath_IsAdded(string shell, string line)
+    {
+        Write(FileOf(shell), $"{line}\n");
+
+        Assert.Equal([FileOf(shell)], Add([shell], shell));
+    }
+
+    private static string FileOf(string shell)
+    {
+        return Path.GetFileName(shell) switch
+        {
+            "zsh" => ".zshrc",
+            "tcsh" => ".tcshrc",
+            _ => ".config/fish/config.fish"
+        };
+    }
 }

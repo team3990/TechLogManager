@@ -150,6 +150,26 @@ public sealed class WpilogEditorTests : IDisposable
     }
 
     [Fact]
+    public async Task Crop_LightThatIsNeverOn_IsNotEnabled()
+    {
+        // From a real 2026 log: the light is off from the start, and DS:enabled says that the robot was never enabled
+        var path = Path.Combine(_directory, "FRC_20260511_120000.wpilog");
+        await using (var stream = File.Create(path))
+        {
+            stream.Write("WPILOG"u8);
+            stream.Write([0, 1, 0, 0, 0, 0]);
+            new WpilogRecord(0, 500_000, WpilogRecord.StartData(1, "DS:enabled", "boolean")).WriteTo(stream);
+            new WpilogRecord(1, 600_000, new byte[] { 0 }).WriteTo(stream);
+            new WpilogRecord(0, 600_000, WpilogRecord.StartData(2, "/Robot/SystemStats/RSLState", "boolean")).WriteTo(stream);
+            new WpilogRecord(2, 600_000, new byte[] { 0 }).WriteTo(stream);
+            new WpilogRecord(1, 80_000_000, new byte[] { 0 }).WriteTo(stream);
+        }
+
+        await Assert.ThrowsAsync<InvalidDataException>(() =>
+            WpilogEditor.CropAsync(path, TimeSpan.Zero, TimeSpan.Zero, Ct));
+    }
+
+    [Fact]
     public async Task Crop_DriverStationLog_KeepsTheValuesOlderThanTheLog()
     {
         // The Driver Station writes the current values at the start of a log, with the time they were set at

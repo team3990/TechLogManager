@@ -140,7 +140,8 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   - 2026: `DS:enabled` (`DriverStation.startDataLog`, or DogLog `withCaptureDs`) or `/DriverStation/Enabled`
     (AdvantageKit), then bit 0 of `NT:/FMSInfo/FMSControlData`.
   - 2026, last choice: DogLog's `/Robot/SystemStats/RSLState`. It blinks when enabled, so it is up to half a second off.
-    The BCVI logs only have this one.
+    The BCVI logs only have this one. It can also be off from the start (a real log of a robot that was never enabled),
+    so it counts only after it was on once.
   - Driver Station logs: bit 0 of `ControlWord`, in the protobuf `DS:/Dscomm/Control/Robot/ControlData`.
 - Driver Station logs begin with the current values, which are **older than their start records**: `WpilogEditor.Crop`
   keeps them.
@@ -193,6 +194,8 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - If the app is killed between the download and the installation, Velopack installs the update at the next start.
 - `UpdateManager.IsInstalled` is false when run from an IDE or `dotnet run`: there is no popup.
 - macOS is Apple silicon only (`osx-arm64`): Intel Macs are not supported, do not add `osx-x64` back.
+- macOS signing uses a Developer ID Application and a Developer ID Installer certificate, in the secrets listed in the
+  release workflow. They expire on 2028-01-16. Notarization can take more than 20 minutes.
 - Windows shortcuts (Start menu and desktop) are made by Velopack: `--shortcuts` in the release workflow.
 - `tlm` is in every package (same folder as the GUI, so both must use the same versions of shared packages).
 - `VPK_VERSION` in the workflow must be the version of the Velopack package. Never change the `--packId`, the channels
@@ -229,11 +232,12 @@ installation folder on Windows): delete them to start a test again, or the old v
 - **macOS**: the GUI links `~/.local/bin/tlm` to the tlm of the `.app`.
 - **Linux and macOS** (`ShellProfiles`): never assume a shell. When the link is created, `~/.local/bin` is added to the
   configuration of every shell of `/etc/shells` that has a configuration file, and of the user's shell (`$SHELL`) even if
-  it has none. Nothing changes if the PATH or a file of that shell already mentions the folder. Only done once, so that
-  the user can remove it. The lines were tested with the real bash, zsh, fish, tcsh, dash and mksh.
+  it has none. Nothing changes if the folder is in the PATH, or if a file of that shell already adds it. Only mentioning
+  it is not enough: programs installed there and the comments of Oh My Zsh do. Only done once, so that the user can
+  remove it. The lines were tested with the real bash, zsh, fish, tcsh, dash and mksh.
 - A `tlm` that does not come from this app is never replaced. Inside an AppImage, `Environment.ProcessPath` is temporary:
   use `TerminalCommand.CurrentPath`.
-- Tested with a real AppImage. The Windows and macOS parts were never run on these systems.
+- Tested with a real AppImage and on macOS. The Windows part was never run.
 
 ## MCP server
 
@@ -298,7 +302,8 @@ Any SFTP server works if it exposes `/home/systemcore/logs` and accepts systemco
 Limelights can be faked with an HTTP proxy that answers the requests to `http://{name}.local:5807`: `HttpClient` uses
 the `http_proxy` environment variable. The GUI can be driven without a display with the `Avalonia.Headless` package.
 Set `XDG_CONFIG_HOME` (Linux) to use other settings than the real ones, and `XDG_DATA_HOME` to use another folder of
-Driver Station logs (`$XDG_DATA_HOME/FIRSTDriverStation/Logs`): always do it to test deleting them.
+Driver Station logs (`$XDG_DATA_HOME/FIRSTDriverStation/Logs`): always do it to test deleting them. On macOS, set both
+`HOME` (shell files, `tlm` link) and `CFFIXED_USER_HOME` (settings, Driver Station logs): `HOME` alone is not enough.
 
 ## Code style
 

@@ -22,7 +22,7 @@ public sealed class RobotConnection : IDisposable
     /// <param name="host">Host name or IP, optionally followed by ":port" (default port 22).</param>
     public RobotConnection(string host)
     {
-        Host = string.IsNullOrWhiteSpace(host) ? DefaultHost : host.Trim();
+        Host = CleanHost(host);
 
         var port = 22;
         var hostName = Host;
@@ -46,6 +46,12 @@ public sealed class RobotConnection : IDisposable
     }
 
     public string Host { get; }
+
+    /// <summary>The address typed by the user, without spaces around it, or the default one if it is empty.</summary>
+    internal static string CleanHost(string host)
+    {
+        return string.IsNullOrWhiteSpace(host) ? DefaultHost : host.Trim();
+    }
 
     public void Dispose()
     {

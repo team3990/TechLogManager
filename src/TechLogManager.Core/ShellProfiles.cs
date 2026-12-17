@@ -1,7 +1,9 @@
+using System.Text.RegularExpressions;
+
 namespace TechLogManager;
 
 /// <summary>Adds ~/.local/bin to the PATH of the shells of this computer (Linux and macOS).</summary>
-internal static class ShellProfiles
+internal static partial class ShellProfiles
 {
     private const string ShellList = "/etc/shells";
     private const string LocalBin = ".local/bin";
@@ -100,6 +102,21 @@ internal static class ShellProfiles
     private static bool HasLocalBin(string home, string file)
     {
         file = Path.Combine(home, file);
-        return File.Exists(file) && File.ReadAllText(file).Contains(LocalBin);
+        return File.Exists(file) && File.ReadLines(file).Any(AddsLocalBin);
     }
+
+    /// <summary>
+    /// Other lines can mention the folder: comments, or programs that are in it. When in doubt the answer is no, because
+    /// the lines added by this class do nothing if the folder is already in the PATH.
+    /// </summary>
+    private static bool AddsLocalBin(string line)
+    {
+        return !line.TrimStart().StartsWith('#')
+               && line.Contains("path", StringComparison.OrdinalIgnoreCase) // PATH, path (zsh, tcsh), fish_add_path...
+               && LocalBinRegex().IsMatch(line);
+    }
+
+    // The folder itself, not a file in it
+    [GeneratedRegex(@"\.local/bin(?!/?[\w.-])")]
+    private static partial Regex LocalBinRegex();
 }

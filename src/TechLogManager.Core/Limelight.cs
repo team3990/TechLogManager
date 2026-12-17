@@ -29,7 +29,7 @@ public sealed partial class Limelight : IDisposable
 
     internal Limelight(string robotHost, HttpMessageHandler handler, TimeSpan timeout)
     {
-        _robotHost = robotHost.Split(':')[0]; // without the SSH port
+        _robotHost = RobotConnection.CleanHost(robotHost).Split(':')[0]; // without the SSH port
         _httpClient = new HttpClient(handler) { Timeout = timeout };
     }
 

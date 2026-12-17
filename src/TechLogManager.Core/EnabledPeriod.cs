@@ -62,8 +62,7 @@ internal sealed partial record EnabledPeriod(long Start, long? End)
             else if (type == "int64" && name.EndsWith("/FMSInfo/FMSControlData", StringComparison.Ordinal))
                 signals[record.Target] = new Signal(2, data => ReadBit(data, 0)); // NetworkTables before 2027
             else if (type == "boolean" && name.EndsWith("/SystemStats/RSLState", StringComparison.Ordinal))
-                // DogLog before 2027. The light is on when the robot is disabled, and blinks when it is enabled
-                signals[record.Target] = new Signal(3, data => !ReadBoolean(data));
+                signals[record.Target] = new Signal(3, CreateRslReader()); // DogLog before 2027
             else if (type == ControlDataType)
                 signals[record.Target] = new Signal(4, ReadControlData); // log of the 2027 Driver Station
         }
@@ -72,6 +71,21 @@ internal sealed partial record EnabledPeriod(long Start, long? End)
             foreach (var entry in controlWords)
                 signals[entry] = new Signal(0, data => ReadBit(data, bit));
         return signals;
+    }
+
+    /// <summary>
+    /// The light is on when the robot is disabled, and blinks when it is enabled. Until it is on for the first time, it
+    /// says nothing: it is always off in simulation, and maybe when the robot code starts.
+    /// </summary>
+    private static Reader CreateRslReader()
+    {
+        var wasOn = false;
+        return data =>
+        {
+            if (ReadBoolean(data) is not { } on) return null;
+            wasOn |= on;
+            return wasOn ? !on : null;
+        };
     }
 
     private static bool? ReadBoolean(ReadOnlySpan<byte> data)

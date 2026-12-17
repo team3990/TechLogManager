@@ -98,6 +98,24 @@ public class LimelightTests
         Assert.Equal(expected, url);
     }
 
+    [Theory]
+    [InlineData(" robot.local ", "http://robot.local:5807/videolist")]
+    [InlineData(" 10.39.90.2:22", "http://10.39.90.2:5807/videolist")]
+    [InlineData(" ", "http://robot.local:5807/videolist")] // the default address
+    public async Task List_AcceptsTheSameAddressesAsTheRobotConnection(string host, string expected)
+    {
+        string? url = null;
+        using var limelight = new Limelight(host, new FakeHandler((request, _) =>
+        {
+            url = request.RequestUri?.ToString();
+            return Task.FromResult(Json("[]"));
+        }), TimeSpan.FromSeconds(2));
+
+        await limelight.ListRecordingsAsync(["limelightsc0"], _ => { }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, url);
+    }
+
     [Fact]
     public async Task Download_InterruptedLeavesNoFile()
     {
