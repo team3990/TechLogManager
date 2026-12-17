@@ -82,7 +82,8 @@ dotnet run --project src/TechLogManager.Cli -- list --json
     issue 122). We have no real sample and the format of `{type}` is not documented, so letters, words and numbers are
     accepted. `TIMED` is a practice match without FMS: it has no match info, like in the WPILib logs.
   - **Only listed when asked**: the filter of the GUI is off by default, and the CLI and the MCP server need the source
-    (`LogSources.Default`), even to select a log by name. So `delete --all` cannot delete them by surprise.
+    (`LogSources.Default`), even to select a log by name. So `delete --all` cannot delete them by surprise. The zip
+    window includes them by default.
   - The robot is not needed: `LogManager.ConnectAndListAsync` only connects if another source is asked, and still lists
     them if the connection fails. No log on this computer is not an error.
   - The one being recorded (modified less than 30 s ago, or open on Windows) can be downloaded but not deleted.
