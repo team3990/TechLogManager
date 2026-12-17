@@ -1,10 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
-        <OutputType>Exe</OutputType>
+        <!-- Not Exe: on Windows, a terminal would open with the app -->
+        <OutputType>WinExe</OutputType>
         <TargetFramework>net11.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <ApplicationManifest>app.manifest</ApplicationManifest>
+        <!-- Icon of the .exe, also used by the shortcuts and the taskbar -->
+        <ApplicationIcon>Assets/icon.ico</ApplicationIcon>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
         <!-- Where the app looks for updates: a GitHub repository, or a web folder with the files made by "vpk pack" -->
         <UpdateSource Condition="'$(UpdateSource)' == ''">https://github.com/team3990/TechLogManager</UpdateSource>

@@ -154,6 +154,7 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - In a radio button group, `IsCheckedChanged` of the new button comes before the old one is unchecked.
 - Deleting always asks for confirmation.
 - Opening the settings must not close the connection (the discovered logs still need it).
+- The app is a `WinExe`, or Windows would open a terminal with it. So on Windows its console output is not visible.
 
 ## Updates
 
