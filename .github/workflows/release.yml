@@ -42,7 +42,10 @@ jobs:
         include:
           - { os: ubuntu-latest, runtime: linux-x64, channel: linux, icon: packaging/icon.png }
           - { os: windows-latest, runtime: win-x64, channel: win, icon: src/TechLogManager/Assets/icon.ico }
-          - { os: macos-latest, runtime: osx-arm64, channel: osx-arm64, icon: packaging/icon.icns }
+          # macOS: the signatures of .dll files are extended attributes, which the update packages lose, so an
+          # updated app would not be signed any more. In single files, everything but the .dylibs is in the programs.
+          - { os: macos-latest, runtime: osx-arm64, channel: osx-arm64, icon: packaging/icon.icns,
+              publish: -p:PublishSingleFile=true -p:DebugType=none }
     steps:
       - uses: actions/checkout@v7
       - name: Setup .NET
@@ -62,9 +65,9 @@ jobs:
 
       # .NET is included, so there is nothing else to install
       - name: Publish GUI
-        run: dotnet publish src/TechLogManager -c Release -r ${{ matrix.runtime }} --self-contained -p:Version="$VERSION" -o publish/app
+        run: dotnet publish src/TechLogManager -c Release -r ${{ matrix.runtime }} --self-contained -p:Version="$VERSION" ${{ matrix.publish }} -o publish/app
       - name: Publish CLI
-        run: dotnet publish src/TechLogManager.Cli -c Release -r ${{ matrix.runtime }} --self-contained -p:Version="$VERSION" -o publish/tlm
+        run: dotnet publish src/TechLogManager.Cli -c Release -r ${{ matrix.runtime }} --self-contained -p:Version="$VERSION" ${{ matrix.publish }} -o publish/tlm
       - name: Put tlm with the app
         run: cp -R publish/tlm/. publish/app/
 

@@ -196,6 +196,9 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - If the app is killed between the download and the installation, Velopack installs the update at the next start.
 - `UpdateManager.IsInstalled` is false when run from an IDE or `dotnet run`: there is no popup.
 - macOS is Apple silicon only (`osx-arm64`): Intel Macs are not supported, do not add `osx-x64` back.
+- On macOS the GUI and `tlm` are published as single files (`matrix.publish` in the release workflow). Otherwise the
+  signatures of the `.dll` files are extended attributes, which the update packages lose: the updated app was "not
+  signed at all" (beta 2). Only the `.dylib` files stay apart, they are signed inside.
 - macOS signing uses a Developer ID Application and a Developer ID Installer certificate, in the secrets listed in the
   release workflow. They expire on 2028-01-16. Notarization can take more than 20 minutes.
 - Windows shortcuts (Start menu and desktop) are made by Velopack: `--shortcuts` in the release workflow.
@@ -204,7 +207,7 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   or the macOS `--bundleId`: the installed apps would not find their updates any more.
 
 To test an update without publishing, build two versions that look for updates on this computer (bash, Git Bash on
-Windows; on macOS use `osx-arm64` for both the runtime and the channel and `packaging/icon.icns`; on Windows `win-x64`,
+Windows; on macOS use `osx-arm64` for both the runtime and the channel, `packaging/icon.icns` and the single-file options; on Windows `win-x64`,
 channel `win`, `TechLogManager.exe` and `src/TechLogManager/Assets/icon.ico`; on Linux `mksquashfs` is needed):
 
 ```shell
