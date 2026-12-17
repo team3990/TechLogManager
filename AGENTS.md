@@ -194,6 +194,9 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   catches everything. `VelopackApp.Build().Run()` has to stay first in `Main`.
 - Being on a network does not mean internet (robot network): `Updater` tries to connect to the update server, for 5 s.
 - If the app is killed between the download and the installation, Velopack installs the update at the next start.
+- On macOS the update is not silent: the `.pkg` installs the app for all users, owned by root, and Velopack then asks
+  for the administrator permission (its own dialog, then the password). In silent mode it is not allowed to, and the
+  update failed without a message (beta 2 to beta 3). After that update, the app belongs to the user who updated it.
 - `UpdateManager.IsInstalled` is false when run from an IDE or `dotnet run`: there is no popup.
 - macOS is Apple silicon only (`osx-arm64`): Intel Macs are not supported, do not add `osx-x64` back.
 - On macOS the GUI and `tlm` are published as single files (`matrix.publish` in the release workflow). Otherwise the

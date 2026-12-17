@@ -60,13 +60,17 @@ public sealed class Updater
     /// Starts the installation of the downloaded update (if any), which waits for this process to exit. Never throws: if
     /// it fails, Velopack installs the update at the next start.
     /// </summary>
+    /// <remarks>
+    /// Not silent on macOS: installed for all users, the app belongs to root, and Velopack must ask for the administrator
+    /// permission to replace it. In silent mode it is not allowed to, and the update fails without telling anyone.
+    /// </remarks>
     public void InstallOnExit()
     {
         if (_manager == null || _downloaded == null) return;
         try
         {
             Log($"Installing version {_downloaded.Version}...");
-            _manager.WaitExitThenApplyUpdates(_downloaded, true, false);
+            _manager.WaitExitThenApplyUpdates(_downloaded, silent: !OperatingSystem.IsMacOS(), restart: false);
         }
         catch (Exception ex)
         {
