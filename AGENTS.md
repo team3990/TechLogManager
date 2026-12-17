@@ -104,15 +104,17 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - Downloads go to `{dest}/wpilog/`, `{dest}/hoot/`, `{dest}/driverstation/`, `{dest}/limelight/{limelight}/{recording}/`.
   Files are written to `*.part` then renamed, so an interrupted download never looks complete.
 - **Downloads**: 3 at the same time from the robot, 1 per Limelight, all in parallel. Files over 1 MB are compressed by
-  the robot (`nice gzip -1`). Measured on a real Systemcore, over Ethernet through the radio (100 Mb/s):
+  the robot (`nice gzip -1`). Measured on a real Systemcore, 3 logs at the same time:
 
-  | 3 at the same time | SFTP | Compressed |
+  | | SFTP | Compressed |
   |---|---|---|
-  | 6 `.wpilog`, 805 MB | 69 s | 9 s |
-  | 4 `.hoot`, 403 MB | 35 s | 21 s |
+  | Ethernet through the radio (100 Mb/s), `.wpilog` | 12 MB/s | 87 MB/s |
+  | Ethernet through the radio (100 Mb/s), `.hoot` | 12 MB/s | 15 to 19 MB/s |
+  | Wi-Fi of the Systemcore (next to it), `.wpilog` | 9 MB/s | 84 MB/s |
+  | Wi-Fi of the Systemcore (next to it), `.hoot` | 9 MB/s | 13 MB/s |
 
-  Hoot logs only become 1.7 times smaller, and one core compresses about 11 MB/s of them: this could be slower than SFTP
-  over a much faster link (USB, not measured).
+  Hoot logs only become 1.7 times smaller, and one core compresses 8 to 11 MB/s of them. So a single one is a bit slower
+  than with SFTP, and this could be slower over a much faster link (USB cable, not measured).
 - **Deletes**: one `rm` for up to 100 files, then the script checks which ones are still there, and `rmdir`s the session
   folders (it refuses the ones that are not empty). Paths go through `RobotCommands.Quote`, never directly in a command.
   On a real Systemcore, 281 logs (4.4 GB) were deleted in 1.5 s.
@@ -273,7 +275,8 @@ tlm download <name> <name> --dest <dir>
 - A USB stick (FAT32) is mounted on `/U` when it is plugged in, but the robot code only logs on it after a restart.
 - The event and match set by hand in the Driver Station are saved in the logs (`NT:/DriverStation/EventName`), but not in
   the file names: that still needs a real FMS.
-- Not tested yet: Wi-Fi, the USB cable, a real Limelight, and the names of the hoot logs of a match.
+- The Systemcore has its own Wi-Fi network, where it is `172.30.0.1`.
+- Not tested yet: the USB cable, a real Limelight, and the names of the hoot logs of a match.
 
 ## Testing without a robot
 
