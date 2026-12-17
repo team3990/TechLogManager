@@ -1,28 +1,35 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace TechLogManager;
 
 /// <summary>Recordings stored on the Limelights. The robot code lists the Limelight names in <see cref="LimelightListPath"/>.</summary>
-public sealed class Limelight : IDisposable
+public sealed partial class Limelight : IDisposable
 {
     /// <summary>JSON array of Limelight host names (without ".local"), written by the robot code.</summary>
     public const string LimelightListPath = "/home/systemcore/limelights.json";
 
     private const int Port = 5807;
 
+    /// <summary>Text of the answer for a file that does not exist. The status is "200 OK".</summary>
+    private const string NotFoundText = "File not found";
+
     /// <summary>How long a Limelight has to answer a request (this does not limit the duration of a download).</summary>
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     private readonly HttpClient _httpClient;
+    private readonly string _robotHost;
 
-    public Limelight() : this(new SocketsHttpHandler(), Timeout)
+    /// <param name="robotHost">Host name or IP of the robot, which also runs the cameras plugged into it.</param>
+    public Limelight(string robotHost) : this(robotHost, new SocketsHttpHandler(), Timeout)
     {
     }
 
-    internal Limelight(HttpMessageHandler handler, TimeSpan timeout)
+    internal Limelight(string robotHost, HttpMessageHandler handler, TimeSpan timeout)
     {
+        _robotHost = robotHost.Split(':')[0]; // without the SSH port
         _httpClient = new HttpClient(handler) { Timeout = timeout };
     }
 
@@ -31,9 +38,22 @@ public sealed class Limelight : IDisposable
         _httpClient.Dispose();
     }
 
-    private static string BaseUrl(string limelight)
+    // Cameras plugged into the Systemcore (Limelight.SYSTEMCORE_USB0 to 3 in LimelightLib)
+    [GeneratedRegex("^limelightsc(?<index>[0-3])$")]
+    private static partial Regex SystemcoreCameraRegex();
+
+    private string BaseUrl(string limelight)
     {
-        return $"http://{limelight}.local:{Port}";
+        // These names do not exist on the network: the robot has a server for each camera, on ports 5807, 5817...
+        var m = SystemcoreCameraRegex().Match(limelight);
+        return m.Success
+            ? $"http://{_robotHost}:{Port + 10 * (m.Groups["index"].Value[0] - '0')}"
+            : $"http://{limelight}.local:{Port}";
+    }
+
+    private async Task<List<VideoInfo>> GetVideosAsync(string limelight, CancellationToken ct)
+    {
+        return await _httpClient.GetFromJsonAsync<List<VideoInfo>>($"{BaseUrl(limelight)}/videolist", ct) ?? [];
     }
 
     public async Task<ListResult> ListAsync(RobotConnection conn, Action<string> log, CancellationToken ct = default)
@@ -56,8 +76,7 @@ public sealed class Limelight : IDisposable
         foreach (var limelight in limelights)
             try
             {
-                var videos = await _httpClient.GetFromJsonAsync<List<VideoInfo>>($"{BaseUrl(limelight)}/videolist", ct)
-                             ?? [];
+                var videos = await GetVideosAsync(limelight, ct);
                 log($"Found {Display.Number(videos.Count)} recording(s) on {limelight}");
                 entries.AddRange(videos.Select(video => new LogEntry(LogSource.Limelight,
                     $"{limelight}_{video.name}", video.name, null, video.size,
@@ -98,7 +117,9 @@ public sealed class Limelight : IDisposable
         CancellationToken ct)
     {
         using var response = await _httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!required && response.StatusCode == HttpStatusCode.NotFound) return;
+        var missing = response.StatusCode == HttpStatusCode.NotFound || await IsNotFoundTextAsync(response, ct);
+        if (missing && !required) return;
+        if (missing) throw new FileNotFoundException("The recording is not on the Limelight any more");
         response.EnsureSuccessStatusCode();
 
         await using var input = await response.Content.ReadAsStreamAsync(ct);
@@ -117,12 +138,27 @@ public sealed class Limelight : IDisposable
         });
     }
 
+    /// <summary>A real file always has a content type.</summary>
+    private static async Task<bool> IsNotFoundTextAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        return response.Content.Headers is { ContentType: null, ContentLength: { } length }
+               && length == NotFoundText.Length
+               && await response.Content.ReadAsStringAsync(ct) == NotFoundText;
+    }
+
     public async Task DeleteAsync(LogEntry entry, CancellationToken ct = default)
     {
-        // The Limelight expects the video file name (recording name + ".avi")
-        var name = Uri.EscapeDataString($"{entry.RemotePath}.avi");
-        using var response = await _httpClient.DeleteAsync($"{BaseUrl(entry.Device!)}/delete-video?name={name}", ct);
-        response.EnsureSuccessStatusCode();
+        // The web page of the Limelight sends the name without ".avi". The answer is always "200 OK", even if nothing was
+        // deleted, so look at what is left
+        foreach (var name in new[] { entry.RemotePath, $"{entry.RemotePath}.avi" })
+        {
+            var url = $"{BaseUrl(entry.Device!)}/delete-video?name={Uri.EscapeDataString(name)}";
+            using var response = await _httpClient.DeleteAsync(url, ct);
+            response.EnsureSuccessStatusCode();
+            if ((await GetVideosAsync(entry.Device!, ct)).All(video => video.name != entry.RemotePath)) return;
+        }
+
+        throw new IOException("The recording is still on the Limelight");
     }
 
     // ReSharper disable InconsistentNaming (matches the Limelight JSON)

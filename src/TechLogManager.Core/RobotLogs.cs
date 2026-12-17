@@ -47,9 +47,7 @@ public static class RobotLogs
     {
         var directory = Directory.CreateDirectory(Path.Combine(dest, SubfolderName(entry.Source))).FullName;
         var localPath = Path.Combine(directory, entry.Name);
-        // .wpilog files become 2 to 3 times smaller. CTRE does not document the content of .hoot files.
-        await conn.DownloadAsync(entry.RemotePath, localPath, entry.Size ?? 0, entry.Source == LogSource.Wpilog,
-            bytesDownloaded, ct);
+        await conn.DownloadAsync(entry.RemotePath, localPath, entry.Size ?? 0, bytesDownloaded, ct);
         return localPath;
     }
 

@@ -88,7 +88,7 @@ public static class WpilogEditor
 
     private static string NotEnabledMessage(string path)
     {
-        return $"{Path.GetFileName(path)} does not say when the robot was enabled";
+        return $"The robot was never enabled in {Path.GetFileName(path)}, or the log does not say it";
     }
 
     private static bool IsSameFile(string a, string b)

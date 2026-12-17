@@ -6,7 +6,7 @@ public class LimelightTests
 {
     private static Limelight Create(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
     {
-        return new Limelight(new FakeHandler(respond), TimeSpan.FromSeconds(2));
+        return new Limelight("robot.local:22", new FakeHandler(respond), TimeSpan.FromSeconds(2));
     }
 
     private static HttpResponseMessage Json(string json)
@@ -48,6 +48,56 @@ public class LimelightTests
         Assert.Equal(["manifest.jsonl", "video.avi"], Directory.GetFiles(path).Select(Path.GetFileName).Order());
     }
 
+    /// <summary>What a real Limelight server answers (Limelight OS 2027.0.0-alpha17).</summary>
+    private static HttpResponseMessage RealNotFound()
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("File not found") };
+        response.Content.Headers.ContentType = null;
+        return response;
+    }
+
+    [Fact]
+    public async Task Download_SkipsFilesThatARealLimelightDoesNotHave()
+    {
+        using var temp = new TempDirectory();
+        using var limelight = Create((request, _) => Task.FromResult(
+            request.RequestUri!.AbsolutePath.EndsWith(".avi") ? Json("video") : RealNotFound()));
+
+        var path = await limelight.DownloadAsync(Recording, temp.Path, ct: TestContext.Current.CancellationToken);
+
+        Assert.Equal(["video.avi"], Directory.GetFiles(path).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task Download_FailsWhenTheVideoIsMissing()
+    {
+        using var temp = new TempDirectory();
+        using var limelight = Create((_, _) => Task.FromResult(RealNotFound()));
+
+        await Assert.ThrowsAsync<FileNotFoundException>(() =>
+            limelight.DownloadAsync(Recording, temp.Path, ct: TestContext.Current.CancellationToken));
+
+        Assert.Empty(Directory.GetFiles(temp.Path, "*", SearchOption.AllDirectories));
+    }
+
+    [Theory]
+    [InlineData("front", "http://front.local:5807/videolist")]
+    [InlineData("limelightsc0", "http://robot.local:5807/videolist")] // plugged into the Systemcore
+    [InlineData("limelightsc3", "http://robot.local:5837/videolist")]
+    public async Task List_FindsTheServerOfTheCamera(string name, string expected)
+    {
+        string? url = null;
+        using var limelight = Create((request, _) =>
+        {
+            url = request.RequestUri?.ToString();
+            return Task.FromResult(Json("[]"));
+        });
+
+        await limelight.ListRecordingsAsync([name], _ => { }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, url);
+    }
+
     [Fact]
     public async Task Download_InterruptedLeavesNoFile()
     {
@@ -61,20 +111,32 @@ public class LimelightTests
         Assert.Empty(Directory.GetFiles(temp.Path, "*", SearchOption.AllDirectories));
     }
 
-    [Fact]
-    public async Task Delete_SendsTheFileName()
+    [Theory]
+    [InlineData("rec1", 1)] // like the web page of the Limelight
+    [InlineData("rec1.avi", 2)]
+    public async Task Delete_ChecksThatTheRecordingIsGone(string accepted, int expectedRequests)
     {
-        HttpRequestMessage? sent = null;
+        var requests = new List<string>();
         using var limelight = Create((request, _) =>
         {
-            sent = request;
-            return Task.FromResult(Json(""));
+            if (request.Method == HttpMethod.Delete) requests.Add(request.RequestUri!.ToString());
+            return Task.FromResult(request.Method == HttpMethod.Delete ? Json("Deleting video")
+                : Json(requests.Last().EndsWith($"?name={accepted}") ? "[]" : """[{"name":"rec1","size":42}]"""));
         });
 
         await limelight.DeleteAsync(Recording, TestContext.Current.CancellationToken);
 
-        Assert.Equal(HttpMethod.Delete, sent?.Method);
-        Assert.Equal("http://front.local:5807/delete-video?name=rec1.avi", sent?.RequestUri?.ToString());
+        Assert.Equal(expectedRequests, requests.Count);
+        Assert.Equal("http://front.local:5807/delete-video?name=rec1", requests[0]);
+    }
+
+    [Fact]
+    public async Task Delete_FailsWhenTheRecordingIsStillThere()
+    {
+        using var limelight = Create((_, _) => Task.FromResult(Json("""[{"name":"rec1","size":42}]""")));
+
+        await Assert.ThrowsAsync<IOException>(() =>
+            limelight.DeleteAsync(Recording, TestContext.Current.CancellationToken));
     }
 
     private static readonly LogEntry Recording =

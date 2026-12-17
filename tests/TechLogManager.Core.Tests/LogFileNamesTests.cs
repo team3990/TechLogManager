@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace TechLogManager.Core.Tests;
 
 public class LogFileNamesTests
@@ -116,6 +118,19 @@ public class LogFileNamesTests
     {
         Assert.True(LogFileNames.TryParseHoot(name, out var date, RobotTimeZone));
         Assert.Equal(DateTimeOffset.Parse(expected), date);
+    }
+
+    [Theory]
+    [InlineData("2026-11-18_21-14-42.hoot", "2026-11-18T21:14:54Z", "2026-11-18T21:14:42Z")] // UTC, real example
+    [InlineData("2026-10-24_18-55-59.hoot", "2026-10-24T19:21:58Z", "2026-10-24T18:55:59Z")] // UTC, real example
+    [InlineData("2026-12-15_16-24-08.hoot", "2026-12-15T21:40:29Z", "2026-12-15T21:24:08Z")] // local time
+    [InlineData("2026-12-15_16-24-08.hoot", "2026-12-15T21:24:07Z", "2026-12-15T21:24:08Z")] // local time, empty log
+    [InlineData("2026-12-15_16-24-08.hoot", "2020-01-01T00:00:00Z", "2026-12-15T21:24:08Z")] // wrong modification time
+    public void Hoot_DateIsUtcWhenModifiedBeforeLocalTime(string name, string modified, string expected)
+    {
+        Assert.True(LogFileNames.TryParseHoot(name, out var date, RobotTimeZone,
+            DateTimeOffset.Parse(modified, CultureInfo.InvariantCulture)));
+        Assert.Equal(DateTimeOffset.Parse(expected, CultureInfo.InvariantCulture), date);
     }
 
     [Theory]

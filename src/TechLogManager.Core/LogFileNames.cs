@@ -40,20 +40,21 @@ public static partial class LogFileNames
 
     /// <summary>Creates the entry of a .wpilog or .hoot file, with the date and the match found in its name.</summary>
     /// <param name="matchPath">Where to look for the match, see <see cref="FindMatch"/>.</param>
-    /// <param name="lastWriteTimeUtc">Used when the name has no date in it.</param>
+    /// <param name="lastWriteTimeUtc">Used when the name has no date in it, or to check the date of a hoot log.</param>
     internal static LogEntry CreateEntry(LogSource source, string name, string path, string matchPath,
         DateTime lastWriteTimeUtc, long size)
     {
         DateTimeOffset date = default;
         MatchInfo? match = null;
+        var modified = new DateTimeOffset(lastWriteTimeUtc, TimeSpan.Zero);
         var hasDate = source switch
         {
             LogSource.Wpilog => TryParseWpilog(name, out date, out match),
-            LogSource.Hoot => TryParseHoot(name, out date),
+            LogSource.Hoot => TryParseHoot(name, out date, modified: modified),
             LogSource.DriverStation => TryParseDriverStation(name, out date, out match),
             _ => false
         };
-        if (!hasDate) date = new DateTimeOffset(lastWriteTimeUtc, TimeSpan.Zero);
+        if (!hasDate) date = modified;
 
         return new LogEntry(source, name, path, date.ToUniversalTime(), size, match ?? FindMatch(matchPath));
     }
@@ -160,7 +161,8 @@ public static partial class LogFileNames
     /// Parses a hoot log name. The date in the name is the robot's local time, so it is interpreted
     /// in <paramref name="robotTimeZone"/> (defaults to this computer's time zone).
     /// </summary>
-    public static bool TryParseHoot(string fileName, out DateTimeOffset date, TimeZoneInfo? robotTimeZone = null)
+    public static bool TryParseHoot(string fileName, out DateTimeOffset date, TimeZoneInfo? robotTimeZone = null,
+        DateTimeOffset? modified = null)
     {
         date = default;
 
@@ -173,6 +175,11 @@ public static partial class LogFileNames
 
         var tz = robotTimeZone ?? TimeZoneInfo.Local;
         date = new DateTimeOffset(local, tz.GetUtcOffset(local));
+
+        // CTRE sometimes writes the UTC time instead (3 of the 144 logs of a real Systemcore). In America, the log would
+        // then be modified before it starts.
+        var utc = new DateTimeOffset(local, TimeSpan.Zero);
+        if (modified?.AddMinutes(1) is { } latest && date > latest && utc <= latest) date = utc;
         return true;
     }
 }
