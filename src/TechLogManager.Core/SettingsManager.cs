@@ -34,6 +34,16 @@ public class SettingsManager
         return DateTime.Now.ToString("yyyy-MM-dd-HH'h'mm", CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// True if this is the name of a single folder. Dots are refused: ".." is another folder, and names that look like
+    /// files are confusing.
+    /// </summary>
+    public static bool IsValidFolderName(string name)
+    {
+        return !string.IsNullOrWhiteSpace(name) && !name.Contains('.') &&
+               name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0;
+    }
+
     public void Save()
     {
         var directory = Path.GetDirectoryName(SettingsPath)!;

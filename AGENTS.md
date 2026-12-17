@@ -91,7 +91,8 @@ dotnet run --project src/TechLogManager.Cli -- list --json
     issue 122). We have no real sample and the format of `{type}` is not documented, so letters, words and numbers are
     accepted. `TIMED` is a practice match without FMS: it has no match info, like in the WPILib logs.
   - **Only listed when asked**: the filter of the GUI is off by default, and the CLI and the MCP server need the source
-    (`LogSources.Default`), even to select a log by name. So `delete --all` cannot delete them by surprise.
+    (`LogSources.Default`), even to select a log by name. So `delete --all` cannot delete them by surprise. The zip
+    window includes them by default.
   - The robot is not needed: `LogManager.ConnectAndListAsync` only connects if another source is asked, and still lists
     them if the connection fails. No log on this computer is not an error.
   - The one being recorded (modified less than 30 s ago, or open on Windows) can be downloaded but not deleted.
@@ -174,6 +175,9 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   temporary folder: `/tmp` can be in memory) and then zipped. If some downloads fail, the zip has the others and the dialog
   says so. The zip is organized like the downloads. In its entries, `LogEntry.RemotePath` is a local path.
 - In a radio button group, `IsCheckedChanged` of the new button comes before the old one is unchecked.
+- **Folder name**: a date chosen by the app is replaced at each discovery, a name typed by the user never is. It is
+  applied when the user is done (Enter, Apply button, focus lost), never while typing. The icon in the text box tells if
+  it is applied, and a refused name blocks the downloads instead of using another folder.
 - Deleting always asks for confirmation.
 - Opening the settings must not close the connection (the discovered logs still need it).
 - The app is a `WinExe`, or Windows would open a terminal with it. So on Windows its console output is not visible.

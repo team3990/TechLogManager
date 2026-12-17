@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Raphdf201.FileUtils;
@@ -10,18 +12,28 @@ namespace TechLogManager;
 
 public partial class MainWindow : Window
 {
+    private const string InvalidFolderName = "Invalid name: no dots, slashes or special characters";
+
     private readonly List<LogEntryViewModel> _allLogEntries = [];
     private readonly ObservableCollection<LogEntryViewModel> _logEntries = [];
     private readonly SettingsManager _settings = SettingsManager.Load();
     private LogManager? _logManager;
     private bool _isBusy;
+
+    /// <summary>The last name applied, even if it was refused. The text box can have a newer one.</summary>
+    private string _folderName = "";
+
+    /// <summary>The name is a date chosen by the app: each discovery replaces it.</summary>
+    private bool _isFolderDated;
+
+    /// <summary>The folder of the downloads, null if <see cref="_folderName"/> was refused.</summary>
     private string? _realDestFolder;
 
     public MainWindow()
     {
         InitializeComponent();
 
-        SetFolderPathDate();
+        UseCurrentDate();
         RobotHostTextBox.Text = _settings.RobotHost;
 
         LogListBox.ItemsSource = _logEntries;
@@ -44,12 +56,56 @@ public partial class MainWindow : Window
         _logManager = null;
     }
 
-    private void SetFolderPathDate()
+    /// <summary>Names the folder of the downloads after the current time.</summary>
+    private void UseCurrentDate()
     {
-        var date = SettingsManager.NewFolderName();
-        _realDestFolder = Path.Combine(_settings.RepositoryLocation, date);
-        DestinationFolderText.Text = _realDestFolder.WrapPath();
-        DestinationFolderTextBox.Text = date;
+        SetFolderName(SettingsManager.NewFolderName());
+        _isFolderDated = true;
+    }
+
+    private bool IsFolderNamePending => FolderNameInput != _folderName;
+
+    private string FolderNameInput => DestinationFolderTextBox.Text?.Trim() ?? "";
+
+    /// <summary>
+    /// Uses the name in the text box. It is called when the user is done typing, never during: an empty name becomes the
+    /// current date. Nothing can be downloaded while the name is refused, instead of using another folder silently.
+    /// </summary>
+    private void ApplyFolderName()
+    {
+        if (!IsFolderNamePending) return;
+        if (FolderNameInput == "") UseCurrentDate();
+        else SetFolderName(FolderNameInput);
+    }
+
+    private void SetFolderName(string name)
+    {
+        _folderName = name;
+        _isFolderDated = false;
+        _realDestFolder = SettingsManager.IsValidFolderName(name)
+            ? Path.Combine(_settings.RepositoryLocation, name)
+            : null;
+        DestinationFolderTextBox.Text = name;
+        ShowFolderName();
+    }
+
+    /// <summary>Shows if the name in the text box is the one that the downloads will use.</summary>
+    private void ShowFolderName()
+    {
+        var pending = IsFolderNamePending;
+        var (icon, color, tip) = pending ? ("…", Brushes.Orange, "Not applied yet: press Enter or click Apply")
+            : _realDestFolder == null ? ("✗", Brushes.Red, InvalidFolderName)
+            : ("✓", Brushes.LimeGreen, "Applied: the downloads go to this folder");
+
+        FolderNameStatusIcon.Text = icon;
+        FolderNameStatusIcon.Foreground = color;
+        ToolTip.SetTip(FolderNameStatus, tip);
+
+        DestinationFolderText.Text = _realDestFolder?.WrapPath() ?? InvalidFolderName;
+        DestinationFolderText.Opacity = pending ? 0.5 : 1;
+
+        FolderNameButton.Content = pending ? "Apply" : "Update";
+        ToolTip.SetTip(FolderNameButton, pending ? "Use this folder name" : "Use the current date and time");
     }
 
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
@@ -61,37 +117,32 @@ public partial class MainWindow : Window
         var saved = await settingsWindow.ShowDialog<bool>(this);
         if (!saved) return;
         RobotHostTextBox.Text = _settings.RobotHost;
-        UpdateDestinationFolder();
+
+        // The logs repo location may have changed
+        var isDated = _isFolderDated;
+        SetFolderName(_folderName);
+        _isFolderDated = isDated;
     }
 
-    private void DestinationFolderTextBox_TextChanged(object sender, TextChangedEventArgs e)
+    private void DestinationFolderTextBox_TextChanged(object? sender, TextChangedEventArgs e)
     {
-        UpdateDestinationFolder();
+        ShowFolderName();
     }
 
-    private void UpdateDestinationFolder()
+    private void DestinationFolderTextBox_LostFocus(object? sender, RoutedEventArgs e)
     {
-        var folderEnd = DestinationFolderTextBox.Text?.Trim();
+        ApplyFolderName();
+    }
 
-        if (folderEnd == null
-            || folderEnd.IsWhiteSpace()
-            || Path.HasExtension(folderEnd)
-            || Path.GetInvalidPathChars().Any(ch => folderEnd.Contains(ch))
-            || Path.GetInvalidFileNameChars().Any(ch => folderEnd.Contains(ch)))
-        {
-            SetFolderPathDate();
-            return;
-        }
+    private void DestinationFolderTextBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) ApplyFolderName();
+    }
 
-        try
-        {
-            _realDestFolder = Path.Combine(_settings.RepositoryLocation, folderEnd);
-            DestinationFolderText.Text = _realDestFolder.WrapPath();
-        }
-        catch
-        {
-            SetFolderPathDate();
-        }
+    private void FolderNameButton_Click(object? sender, RoutedEventArgs e)
+    {
+        if (IsFolderNamePending) ApplyFolderName();
+        else UseCurrentDate();
     }
 
     private void UpdateLogCountDisplay()
@@ -135,12 +186,6 @@ public partial class MainWindow : Window
 
     private async void StartButton_Click(object? sender, RoutedEventArgs e)
     {
-        if (_realDestFolder == null)
-        {
-            await this.ShowMessageDialog("Error", "Please enter a valid folder name");
-            return;
-        }
-
         var sources = CheckedSources(WpilogCheckbox, HootCheckbox, LimelightCheckbox, DriverStationCheckbox);
         if (sources.Count == 0)
         {
@@ -158,6 +203,9 @@ public partial class MainWindow : Window
 
             DisposeLogManager();
             _logManager = new LogManager(RobotHostTextBox.Text ?? "", Log);
+
+            ApplyFolderName();
+            if (_isFolderDated) UseCurrentDate();
 
             Log($"Starting log discovery on {_logManager.Host}...");
 
@@ -207,11 +255,15 @@ public partial class MainWindow : Window
         await ShowFailures("Download", failures, logs.Count);
     }
 
-    /// <summary>The folder of the downloads, or null (after telling why) if it is not set.</summary>
+    /// <summary>The folder of the downloads, or null (after telling why) if it is not set or not valid.</summary>
     private async Task<string?> GetDownloadFolder()
     {
-        if (!string.IsNullOrWhiteSpace(_settings.RepositoryLocation)) return _realDestFolder;
-        await this.ShowMessageDialog("Error", "Please set the logs repo location in the settings first!");
+        ApplyFolderName();
+        var hasRepository = !string.IsNullOrWhiteSpace(_settings.RepositoryLocation);
+        if (hasRepository && _realDestFolder != null) return _realDestFolder;
+        await this.ShowMessageDialog("Error", hasRepository
+            ? "Please enter a valid folder name"
+            : "Please set the logs repo location in the settings first!");
         return null;
     }
 
@@ -378,6 +430,7 @@ public partial class MainWindow : Window
         _isBusy = busy;
         StartButton.IsEnabled = !busy;
         BulkActionsPanel.IsEnabled = !busy;
+        SelectionPanel.IsEnabled = !busy;
         foreach (var log in _logEntries) log.IsBusy = busy;
     }
 
