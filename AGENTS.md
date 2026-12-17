@@ -84,9 +84,11 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - **driverStation**: `FIRST_DS_yyyyMMdd_HHmmss.wpilog` (UTC), written by the 2027 Driver Station on the computer it runs
   on, one per connection to a robot. Documented in the `docs` folder of
   https://github.com/wpilibsuite/FirstDriverStation-Public.
-  - Folder: `~/.local/share/FIRSTDriverStation/Logs` on Linux, `C:\Users\Public\Documents\FIRSTDriverStation\Logs` on
-    Windows (its documentation and issues). On macOS we suppose `~/Library/Application Support/FIRSTDriverStation/Logs`.
-    The documentation says `~/.firstds` for Linux and macOS, which is wrong on Linux: we look there too.
+  - Folder, checked on the 3 systems (macOS with alpha-8): `~/.local/share/FIRSTDriverStation/Logs` on Linux,
+    `C:\Users\Public\Documents\FIRSTDriverStation\Logs` on Windows, and
+    `~/Library/Application Support/org.wpilib.firstdriverstation/Logs` on macOS. The documentation says `~/.firstds` for
+    Linux and macOS, which is wrong: we look there too.
+  - To have a log without a robot: `robotpy sim --nogui --ds-socket` (2027), with the Driver Station on the same computer.
   - During a match, `{FMS|TIMED}_{event}_{type}_{num}({replay})` is before the date, or after it in newer versions (their
     issue 122). We have no real sample and the format of `{type}` is not documented, so letters, words and numbers are
     accepted. `TIMED` is a practice match without FMS: it has no match info, like in the WPILib logs.

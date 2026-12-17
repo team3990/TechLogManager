@@ -17,13 +17,14 @@ public static class DriverStationLogs
 
     private static List<string> FindDirectories()
     {
-        // Linux: ~/.local/share, macOS: ~/Library/Application Support (not checked on a real Mac).
-        // ~/.firstds is in the documentation of the Driver Station, but the Linux version does not use it.
+        // Linux: ~/.local/share, macOS: ~/Library/Application Support. ~/.firstds is in the documentation of the Driver
+        // Station, but neither the Linux version nor the macOS one uses it.
         (Environment.SpecialFolder Folder, string Name)[] candidates = OperatingSystem.IsWindows()
             ? [(Environment.SpecialFolder.CommonDocuments, "FIRSTDriverStation")]
             :
             [
-                (Environment.SpecialFolder.LocalApplicationData, "FIRSTDriverStation"),
+                (Environment.SpecialFolder.LocalApplicationData,
+                    OperatingSystem.IsMacOS() ? "org.wpilib.firstdriverstation" : "FIRSTDriverStation"),
                 (Environment.SpecialFolder.UserProfile, ".firstds")
             ];
 
