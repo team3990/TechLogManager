@@ -5,7 +5,7 @@
         xmlns:local="clr-namespace:TechLogManager"
         mc:Ignorable="d"
         x:Class="TechLogManager.MainWindow"
-        Title="Tech Log Manager"
+        Title="TechLogManager"
         Icon="/Assets/icon.ico"
         x:DataType="Window"
         x:CompileBindings="True"

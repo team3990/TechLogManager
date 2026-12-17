@@ -130,7 +130,7 @@ jobs:
           fi
 
           dotnet tool install --tool-path vpk vpk --version "$VPK_VERSION"
-          vpk/vpk pack --packId TechLogManager --packTitle "Tech Log Manager" --packAuthors "FRC Team 3990" \
+          vpk/vpk pack --packId TechLogManager --packTitle "TechLogManager" --packAuthors "FRC Team 3990" \
             --packVersion "$VERSION" --packDir publish/app --mainExe "$main_exe" --icon "${{ matrix.icon }}" \
             --runtime ${{ matrix.runtime }} --channel ${{ matrix.channel }} --delta None --outputDir releases \
             ${options[@]+"${options[@]}"}

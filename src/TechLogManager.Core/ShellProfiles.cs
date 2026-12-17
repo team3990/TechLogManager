@@ -5,7 +5,7 @@ internal static class ShellProfiles
 {
     private const string ShellList = "/etc/shells";
     private const string LocalBin = ".local/bin";
-    private const string Comment = "# Added by Tech Log Manager, for the tlm command";
+    private const string Comment = "# Added by TechLogManager, for the tlm command";
 
     private const string PosixLine =
         "case \":$PATH:\" in *\":$HOME/.local/bin:\"*) ;; *) export PATH=\"$PATH:$HOME/.local/bin\" ;; esac";
