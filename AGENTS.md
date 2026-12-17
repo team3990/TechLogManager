@@ -112,9 +112,12 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   | Ethernet through the radio (100 Mb/s), `.hoot` | 12 MB/s | 15 to 19 MB/s |
   | Wi-Fi of the Systemcore (next to it), `.wpilog` | 9 MB/s | 84 MB/s |
   | Wi-Fi of the Systemcore (next to it), `.hoot` | 9 MB/s | 13 MB/s |
+  | USB cable (USB 2.0), `.wpilog` | 11 MB/s | 72 to 84 MB/s |
+  | USB cable (USB 2.0), `.hoot` | 19 MB/s | 15 to 16 MB/s |
 
-  Hoot logs only become 1.7 times smaller, and one core compresses 8 to 11 MB/s of them. So a single one is a bit slower
-  than with SFTP, and this could be slower over a much faster link (USB cable, not measured).
+  Hoot logs only become 1.7 times smaller, and one core compresses 8 to 11 MB/s of them. So a single one is slower than
+  with SFTP (3 times over USB: 23 MB/s). They are compressed anyway, because it helps the long downloads: many logs over
+  the radio or the Wi-Fi.
 - **Deletes**: one `rm` for up to 100 files, then the script checks which ones are still there, and `rmdir`s the session
   folders (it refuses the ones that are not empty). Paths go through `RobotCommands.Quote`, never directly in a command.
   On a real Systemcore, 281 logs (4.4 GB) were deleted in 1.5 s.
@@ -276,7 +279,7 @@ tlm download <name> <name> --dest <dir>
 - The event and match set by hand in the Driver Station are saved in the logs (`NT:/DriverStation/EventName`), but not in
   the file names: that still needs a real FMS.
 - The Systemcore has its own Wi-Fi network, where it is `172.30.0.1`.
-- Not tested yet: the USB cable, a real Limelight, and the names of the hoot logs of a match.
+- Not tested yet: a real Limelight, and the names of the hoot logs of a match.
 
 ## Testing without a robot
 
