@@ -62,6 +62,7 @@ public sealed class McpLogServerTests : IAsyncLifetime
         Assert.Contains("\"wpilog\"", text);
         Assert.Contains("\"hoot\"", text);
         Assert.Contains("\"limelight\"", text);
+        Assert.Contains("\"driverStation\"", text);
     }
 
     [Fact]
@@ -116,5 +117,14 @@ public sealed class McpLogServerTests : IAsyncLifetime
 
         Assert.True(isError);
         Assert.Contains("Could not connect to 127.0.0.1:1", text);
+    }
+
+    [Fact]
+    public async Task List_DriverStationLogs_DoesNotNeedTheRobot()
+    {
+        var (isError, text) = await CallAsync("list_logs", new() { ["sources"] = new[] { "driverStation" } });
+
+        Assert.False(isError);
+        Assert.Contains("\"errors\":[]", text);
     }
 }

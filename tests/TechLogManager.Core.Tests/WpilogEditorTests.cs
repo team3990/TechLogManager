@@ -19,7 +19,7 @@ public sealed class WpilogEditorTests : IDisposable
     }
 
     /// <summary>The enabled signals of each year / logging library: entry name, type, and data when (not) enabled.</summary>
-    public static TheoryData<string> Signals => ["2027", "2027-DS", "2027-AKit", "2026-DS", "2026-FMS", "2026-RSL"];
+    public static TheoryData<string> Signals => ["2027", "2027-DS", "2027-AKit", "2026-DS", "2026-FMS", "2026-RSL", "DriverStation"];
 
     private static byte[] Enabled(string signal, bool enabled)
     {
@@ -28,6 +28,8 @@ public sealed class WpilogEditorTests : IDisposable
             "2027" or "2027-DS" => [0, 0, 0, 0, 0, 0, 0, (byte)(enabled ? 0x35 : 0x31)],
             "2026-FMS" => [(byte)(enabled ? 0x31 : 0x30), 0, 0, 0, 0, 0, 0, 0],
             "2026-RSL" => [(byte)(enabled ? 0 : 1)],
+            // Match time, a joystick, op mode, control word (from a real log), game data
+            "DriverStation" => [0x10, 0x87, 0x01, 0x1A, 2, 0x28, 0x01, 0x21, 0, 0, 0, 0, 0, 0, 0, 2, 0x28, (byte)(enabled ? 0xA5 : 0xA4), 0x80, 0x02, 0x32, 1, 0x41],
             _ => [(byte)(enabled ? 1 : 0)]
         };
     }
@@ -44,6 +46,7 @@ public sealed class WpilogEditorTests : IDisposable
             "2027-DS" => ("DS:controlWord", "struct:ControlWord"),
             "2027-AKit" => ("/DriverStation/Enabled", "boolean"),
             "2026-DS" => ("DS:enabled", "boolean"),
+            "DriverStation" => ("DS:/Dscomm/Control/Robot/ControlData", "proto:mrc.proto.ProtobufControlData"),
             "2026-FMS" => ("NT:/FMSInfo/FMSControlData", "int64"),
             _ => ("/Robot/SystemStats/RSLState", "boolean")
         };
@@ -144,6 +147,40 @@ public sealed class WpilogEditorTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() =>
             WpilogEditor.CropAsync(path, TimeSpan.Zero, TimeSpan.Zero, Ct));
         Assert.Single(Directory.GetFiles(_directory));
+    }
+
+    [Fact]
+    public async Task Crop_DriverStationLog_KeepsTheValuesOlderThanTheLog()
+    {
+        // The Driver Station writes the current values at the start of a log, with the time they were set at
+        var path = Path.Combine(_directory, "FIRST_DS_20261216_183906.wpilog");
+        await using (var stream = File.Create(path))
+        {
+            stream.Write("WPILOG"u8);
+            stream.Write([0, 1, 0, 0, 0, 0]);
+            new WpilogRecord(0, 50_000_000, WpilogRecord.StartData(1, "constant", "string")).WriteTo(stream);
+            new WpilogRecord(1, 3_000_000, "hello"u8.ToArray()).WriteTo(stream);
+            new WpilogRecord(0, 50_000_000, WpilogRecord.StartData(2, "DS:/Dscomm/Control/Robot/ControlData",
+                "proto:mrc.proto.ProtobufControlData")).WriteTo(stream);
+            new WpilogRecord(2, 51_000_000, Enabled("DriverStation", true)).WriteTo(stream);
+        }
+
+        var cropped = Read(await WpilogEditor.CropAsync(path, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5), Ct));
+
+        Assert.Equal([("constant", 0), ("DS:/Dscomm/Control/Robot/ControlData", 1)], cropped.Select(v => (v.Name, v.Time)));
+    }
+
+    [Theory]
+    [InlineData(new byte[0], false)] // a field that is 0 is not written
+    [InlineData(new byte[] { 0x28, 0xA5, 0x80, 0x02 }, true)]
+    [InlineData(new byte[] { 0x28, 0xA4, 0x80, 0x02 }, false)]
+    [InlineData(new byte[] { 0x2D, 1, 0, 0, 0 }, false)] // another type of field
+    [InlineData(new byte[] { 0x28, 0xA5, 0x80 }, null)]
+    [InlineData(new byte[] { 0x1A, 0x7F, 0x28, 0x01 }, null)]
+    [InlineData(new byte[] { 0x1A, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x01 }, null)]
+    public void ReadControlData(byte[] data, bool? expected)
+    {
+        Assert.Equal(expected, EnabledPeriod.ReadControlData(data));
     }
 
     [Fact]

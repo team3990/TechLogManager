@@ -35,7 +35,9 @@ internal static class Program
 
     private static readonly Option<string[]> SourceOption = new("--source", "-s")
     {
-        Description = "Log types to include: wpilog, hoot, limelight (comma separated or repeated, default: all)",
+        Description = "Log types to include: wpilog, hoot, limelight, driverstation (comma separated or repeated, default: " +
+                      "all except driverstation). The Driver Station logs are the ones of this computer, they do not " +
+                      "need the robot",
         AllowMultipleArgumentsPerToken = true
     };
 
@@ -100,7 +102,7 @@ internal static class Program
         {
             Description = "Actually delete (without it, only prints what would be deleted)"
         };
-        var deleteCommand = new Command("delete", "Delete logs from the robot / Limelights")
+        var deleteCommand = new Command("delete", "Delete logs from the robot / Limelights, or Driver Station logs from this computer")
         {
             NamesArgument, SourceOption, MatchesOption, EventOption, MatchOption, LatestOption, AllOption, yesOption
         };
@@ -154,7 +156,7 @@ internal static class Program
             "Run an MCP server on stdin/stdout, so AI agents can list, download, crop and merge logs (they cannot delete them)");
         mcpCommand.SetAction((result, ct) => McpLogServer.RunAsync(result.GetValue(HostOption), ct));
 
-        return new RootCommand("TechLogManager: list, download and delete robot logs (Systemcore + Limelight), crop and merge local logs")
+        return new RootCommand("TechLogManager: list, download and delete robot logs (Systemcore, Limelight, Driver Station), crop and merge local logs")
         {
             HostOption, JsonOption, listCommand, downloadCommand, deleteCommand, cropCommand, mergeCommand, mcpCommand
         };
@@ -162,7 +164,7 @@ internal static class Program
 
     private delegate Task<int> CommandBody(LogManager manager, List<LogEntry> entries, bool json, CancellationToken ct);
 
-    /// <summary>Connects, lists, filters and selects the logs, then runs <paramref name="body"/> on the selection.</summary>
+    /// <summary>Connects (if needed), lists, filters and selects the logs, then runs <paramref name="body"/> on the selection.</summary>
     private static async Task<int> RunAsync(ParseResult result, CancellationToken ct, CommandBody body)
     {
         var settings = SettingsManager.Load();
@@ -183,17 +185,16 @@ internal static class Program
         }
 
         using var manager = new LogManager(result.GetValue(HostOption) ?? settings.RobotHost, Console.Error.WriteLine);
+        ListResult listResult;
         try
         {
-            await manager.ConnectAsync(ct);
+            listResult = await manager.ConnectAndListAsync(sources, ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             Console.Error.WriteLine(ex.Message);
             return Failure;
         }
-
-        var listResult = await manager.ListAsync(sources, ct);
 
         // 'list' has no names/--all: it shows everything that matches the filters
         var isList = result.CommandResult.Command.Name == "list";
@@ -224,13 +225,13 @@ internal static class Program
 
     private static List<LogSource> ParseSources(string[]? values)
     {
-        if (values == null || values.Length == 0) return Enum.GetValues<LogSource>().ToList();
+        if (values == null || values.Length == 0) return LogSources.Default.ToList();
 
         return values
             .SelectMany(v => v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Select(v => Enum.TryParse<LogSource>(v, true, out var source)
                 ? source
-                : throw new ArgumentException($"Unknown source '{v}' (expected wpilog, hoot or limelight)"))
+                : throw new ArgumentException($"Unknown source '{v}' (expected wpilog, hoot, limelight or driverstation)"))
             .Distinct()
             .ToList();
     }
@@ -246,7 +247,7 @@ internal static class Program
         foreach (var entry in entries)
             Console.WriteLine(string.Join("  ",
                 (entry.Date is { } date ? Display.Date(date) : "").PadRight(19),
-                entry.Source.ToString().PadRight(9),
+                entry.Source.ToString().PadRight(13),
                 (entry.Size is { } size ? Display.Size(size) : "").PadLeft(10),
                 (entry.Match is { } match ? $"{match.Event} {match.Type.ToString()[0]}{match.Number}" : "").PadRight(14),
                 entry.Name));

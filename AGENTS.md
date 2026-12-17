@@ -1,7 +1,7 @@
 # TechLogManager
 
-Tool for FRC team 3990 to list, download and delete robot logs from a **2027 Systemcore** robot (no roboRIO support),
-and to crop and merge local .wpilog files.
+Tool for FRC team 3990 to list, download and delete robot logs from a **2027 Systemcore** robot (no roboRIO support) and
+the logs of the 2027 Driver Station, and to crop and merge local .wpilog files.
 Desktop app (Avalonia) + CLI (`tlm`) + MCP server (`tlm mcp`), all thin layers over a shared core library. .NET 11.
 
 The previous version (roboRIO + Driver Station logs, SCP, GUI only, releases up to v2.1.0) is in the `old` tag. Do
@@ -17,13 +17,15 @@ TechLogManager.slnx
 src/TechLogManager.Core/      all the logic, no UI dependency
   LogManager.cs               facade used by the GUI, the CLI and the MCP server: Connect, List, Download, Delete
   LogSelection.cs             names / filter / latest selection, shared by the CLI and the MCP server
-  LogFilter.cs                matches only / event / match filter (e.g. Q15 or BCVI_Q15), used by LogSelection
+  LogFilter.cs                matches only / event / match / match type filter (e.g. Q15 or BCVI_Q15), used by LogSelection
   RobotConnection.cs          SFTP (SSH.NET) to the Systemcore, user/password systemcore/systemcore
   RobotCommands.cs            commands on the robot: deletes many files at once, compresses downloads
   TerminalCommand.cs          makes the installed tlm available in the terminals (PATH or link)
   ShellProfiles.cs            adds ~/.local/bin to the PATH of the shells (Linux, macOS)
   RobotLogs.cs                .wpilog and .hoot files in /home/systemcore/logs and /U/logs
   Limelight.cs                Limelight recordings over HTTP (port 5807)
+  DownloadedLogs.cs           finds the logs already downloaded in a folder, and writes zip files to share them
+  DriverStationLogs.cs        logs of the 2027 Driver Station, on this computer
   LogFileNames.cs             dates / match info parsed from file names
   WpilogFile.cs               reads and writes .wpilog records
   EnabledPeriod.cs            finds when the robot was enabled for the match, in 2026 and 2027 logs
@@ -31,9 +33,9 @@ src/TechLogManager.Core/      all the logic, no UI dependency
   LocalLogs.cs                finds local logs from patterns / match types, for crop and merge
   Display.cs                  format of the dates and numbers shown to people
   LocalFile.cs                writes downloads to *.part, then renames them
-  LogEntry.cs                 LogEntry record, LogSource / MatchType enums, MatchInfo
+  LogEntry.cs                 LogEntry record, LogSource / MatchType enums, default sources, MatchInfo
   SettingsManager.cs          %AppData%/TechLogManager/settings.json (RobotHost, RepositoryLocation), shared by GUI, CLI and MCP
-src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow); Utils.cs has GUI-only helpers
+src/TechLogManager/           Avalonia GUI (MainWindow, SettingsWindow, ZipWindow); Utils.cs has GUI-only helpers
   Updater.cs, UpdatePopup     proposes, downloads and installs the new versions (Velopack)
 src/TechLogManager.Cli/       System.CommandLine CLI, assembly name "tlm"
   McpLogServer.cs             MCP server over stdio ('tlm mcp', ModelContextProtocol.Core package)
@@ -79,13 +81,27 @@ dotnet run --project src/TechLogManager.Cli -- list --json
     exist on the network: their servers are on the robot, on ports 5807, 5817, 5827 and 5837.
   - Not tested: listing and deleting a real recording, which needs a real Limelight. The Systemcore does not record
     (alpha17: "Video recorder not available"), even with a USB camera and the rewind enabled.
+- **driverStation**: `FIRST_DS_yyyyMMdd_HHmmss.wpilog` (UTC), written by the 2027 Driver Station on the computer it runs
+  on, one per connection to a robot. Documented in the `docs` folder of
+  https://github.com/wpilibsuite/FirstDriverStation-Public.
+  - Folder: `~/.local/share/FIRSTDriverStation/Logs` on Linux, `C:\Users\Public\Documents\FIRSTDriverStation\Logs` on
+    Windows (its documentation and issues). On macOS we suppose `~/Library/Application Support/FIRSTDriverStation/Logs`.
+    The documentation says `~/.firstds` for Linux and macOS, which is wrong on Linux: we look there too.
+  - During a match, `{FMS|TIMED}_{event}_{type}_{num}({replay})` is before the date, or after it in newer versions (their
+    issue 122). We have no real sample and the format of `{type}` is not documented, so letters, words and numbers are
+    accepted. `TIMED` is a practice match without FMS: it has no match info, like in the WPILib logs.
+  - **Only listed when asked**: the filter of the GUI is off by default, and the CLI and the MCP server need the source
+    (`LogSources.Default`), even to select a log by name. So `delete --all` cannot delete them by surprise.
+  - The robot is not needed: `LogManager.ConnectAndListAsync` only connects if another source is asked, and still lists
+    them if the connection fails. No log on this computer is not an error.
+  - The one being recorded (modified less than 30 s ago, or open on Windows) can be downloaded but not deleted.
 - **Match info**: `LogFileNames.FindMatch` looks for `{EVENT}_{P|Q|E}{number}` in the file name, then in its folders (up to
   the log folder), for every log type. Only upper case events with a letter, to avoid false positives (`test_P1`, dates).
 - Dates in `LogEntry` are UTC `DateTimeOffset`s (file modification time if the name has no date); displayed in local time.
 - If a log type (or a single Limelight) fails to list, the others are still listed (`ListResult.Errors`).
 - `LogEntry.Name` is unique (it selects logs in the CLI and is the local file name): `LogManager.MakeNamesUnique` adds
   `_2` to a log that is both in the internal storage and on the USB stick. `RemotePath` keeps the real path.
-- Downloads go to `{dest}/wpilog/`, `{dest}/hoot/`, `{dest}/limelight/{limelight}/{recording}/`.
+- Downloads go to `{dest}/wpilog/`, `{dest}/hoot/`, `{dest}/driverstation/`, `{dest}/limelight/{limelight}/{recording}/`.
   Files are written to `*.part` then renamed, so an interrupted download never looks complete.
 - **Downloads**: 3 at the same time from the robot, 1 per Limelight, all in parallel. Files over 1 MB are compressed by
   the robot (`nice gzip -1`). Measured on a real Systemcore, over Ethernet through the radio (100 Mb/s):
@@ -119,6 +135,9 @@ dotnet run --project src/TechLogManager.Cli -- list --json
     (AdvantageKit), then bit 0 of `NT:/FMSInfo/FMSControlData`.
   - 2026, last choice: DogLog's `/Robot/SystemStats/RSLState`. It blinks when enabled, so it is up to half a second off.
     The BCVI logs only have this one.
+  - Driver Station logs: bit 0 of `ControlWord`, in the protobuf `DS:/Dscomm/Control/Robot/ControlData`.
+- Driver Station logs begin with the current values, which are **older than their start records**: `WpilogEditor.Crop`
+  keeps them.
 - **What the 2027 logging libraries write by default**, from robot programs run in simulation (December 2026, WPILib
   alpha-8, DogLog 2027.5.0, AdvantageKit alpha-7):
 
@@ -145,7 +164,11 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 ## GUI behaviour
 
 - One operation at a time (`MainWindow.SetBusy`): a discovery replaces the connection used by downloads and deletes.
-- `RunOnLogs` runs every download / delete, single or bulk, updates the progress after each log, and reports the failures in one dialog at the end.
+- `RunOnLogs` runs every download / delete, single or bulk, updates the progress after each log, and returns the failures, shown in one dialog at the end.
+- **Zip Logs** only exists in the GUI. The logs of the robot are downloaded to the usual folder (kept there, not in a
+  temporary folder: `/tmp` can be in memory) and then zipped. If some downloads fail, the zip has the others and the dialog
+  says so. The zip is organized like the downloads. In its entries, `LogEntry.RemotePath` is a local path.
+- In a radio button group, `IsCheckedChanged` of the new button comes before the old one is unchecked.
 - Deleting always asks for confirmation.
 - Opening the settings must not close the connection (the discovered logs still need it).
 
@@ -227,6 +250,7 @@ Exit codes: 0 ok, 1 failure, 2 invalid usage (nothing selected, unknown name, `d
 tlm list --json                                # what is on the robot, newest first
 tlm list --matches --source wpilog --json      # FMS match logs only
 tlm list --match BCVI_Q15 --json               # every log of a match (--event BCVI for an event)
+tlm list --source driverstation --json         # Driver Station logs of this computer, without the robot
 tlm download --latest 2 --source wpilog --dest <dir> --json   # prints the local paths
 tlm download <name> <name> --dest <dir>
 ```
@@ -262,7 +286,8 @@ Any SFTP server works if it exposes `/home/systemcore/logs` and accepts systemco
 
 Limelights can be faked with an HTTP proxy that answers the requests to `http://{name}.local:5807`: `HttpClient` uses
 the `http_proxy` environment variable. The GUI can be driven without a display with the `Avalonia.Headless` package.
-Set `XDG_CONFIG_HOME` (Linux) to use other settings than the real ones.
+Set `XDG_CONFIG_HOME` (Linux) to use other settings than the real ones, and `XDG_DATA_HOME` to use another folder of
+Driver Station logs (`$XDG_DATA_HOME/FIRSTDriverStation/Logs`): always do it to test deleting them.
 
 ## Code style
 

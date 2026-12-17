@@ -49,6 +49,8 @@
                     <CheckBox Name="WpilogCheckbox" Content="WPILib logs (.wpilog)" IsChecked="True" />
                     <CheckBox Name="HootCheckbox" Content="CTRE logs (.hoot)" IsChecked="True" />
                     <CheckBox Name="LimelightCheckbox" Content="Limelight Recordings" IsChecked="True" />
+                    <CheckBox Name="DriverStationCheckbox" Content="Driver Station logs" IsChecked="True"
+                              ToolTip.Tip="Logs of the Driver Station of this computer. They are hidden by default, see the filter." />
                 </StackPanel>
             </StackPanel>
 
@@ -88,12 +90,16 @@
                 <Button Name="DeleteSelectedButton" Content="Delete Selected" Click="DeleteSelectedButton_Click" />
                 <Button Name="DownloadAllButton" Content="Download All" Click="DownloadAllButton_Click" />
                 <Button Name="DeleteAllButton" Content="Delete All" Click="DeleteAllButton_Click" />
+                <Button Name="ZipButton" Content="Zip Logs" Click="ZipButton_Click"
+                        ToolTip.Tip="Put logs of the robot, or already downloaded, in a zip file to share them" />
                 <DropDownButton Name="FilterButton" Content="Filter">
                     <DropDownButton.Flyout>
                         <MenuFlyout Closed="FilterFlyout_Closed">
                             <CheckBox Name="WpilogFilterCheckbox" Content="WPILib logs (.wpilog)" IsChecked="True" />
                             <CheckBox Name="HootFilterCheckbox" Content="CTRE logs (.hoot)" IsChecked="True" />
                             <CheckBox Name="LimelightFilterCheckbox" Content="Limelight Recordings" IsChecked="True" />
+                            <!-- Many small logs: only shown if asked -->
+                            <CheckBox Name="DriverStationFilterCheckbox" Content="Driver Station logs" IsChecked="False" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>

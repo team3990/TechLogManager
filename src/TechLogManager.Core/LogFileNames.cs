@@ -15,6 +15,16 @@ public static partial class LogFileNames
     [GeneratedRegex(@"^(?:WPILIB|FRC)_(?<date>\d{8}_\d{6})(?:_(?<event>.+)_(?<type>[PQE])(?<num>\d{1,4}))?\.wpilog$")]
     private static partial Regex WpilogRegex();
 
+    // 2027 Driver Station: FIRST_DS_yyyyMMdd_HHmmss.wpilog (UTC). During a match, {FMS|TIMED}_{event}_{type}_{num}({replay})
+    // is before the date, or after it in newer versions. The replay number may be missing. TIMED is a practice match
+    // without FMS.
+    [GeneratedRegex(@"^FIRST_DS_(?:(?<date>\d{8}_\d{6})(?:_(?<kind>FMS|TIMED)_(?<match>.*))?|(?<kind>FMS|TIMED)_(?<match>.*)_(?<date>\d{8}_\d{6}))\.wpilog$")]
+    private static partial Regex DriverStationRegex();
+
+    // The format of the type is not documented: accept a letter, a word or the number of the WPILib enum
+    [GeneratedRegex(@"^(?<event>.+)_(?:(?<type>[A-Za-z]+)_?|(?<type>\d)_)(?<num>\d{1,4})(?:\(\d+\))?$")]
+    private static partial Regex DriverStationMatchRegex();
+
     // CTRE: yyyy-MM-dd_HH-mm-ss.hoot (robot local time), with the event and match before the date during a match
     [GeneratedRegex(@"(?<!\d)(?<date>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(?!\d).*\.hoot$")]
     private static partial Regex HootRegex();
@@ -27,6 +37,27 @@ public static partial class LogFileNames
     // Typed by the user: Q15 or BCVI_Q15
     [GeneratedRegex("^(?:(?<event>.+)[_ -])?(?<type>[PQE])(?<num>[0-9]{1,4})$", RegexOptions.IgnoreCase)]
     private static partial Regex MatchRegex();
+
+    /// <summary>Creates the entry of a .wpilog or .hoot file, with the date and the match found in its name.</summary>
+    /// <param name="matchPath">Where to look for the match, see <see cref="FindMatch"/>.</param>
+    /// <param name="lastWriteTimeUtc">Used when the name has no date in it, or to check the date of a hoot log.</param>
+    internal static LogEntry CreateEntry(LogSource source, string name, string path, string matchPath,
+        DateTime lastWriteTimeUtc, long size)
+    {
+        DateTimeOffset date = default;
+        MatchInfo? match = null;
+        var modified = new DateTimeOffset(lastWriteTimeUtc, TimeSpan.Zero);
+        var hasDate = source switch
+        {
+            LogSource.Wpilog => TryParseWpilog(name, out date, out match),
+            LogSource.Hoot => TryParseHoot(name, out date, modified: modified),
+            LogSource.DriverStation => TryParseDriverStation(name, out date, out match),
+            _ => false
+        };
+        if (!hasDate) date = modified;
+
+        return new LogEntry(source, name, path, date.ToUniversalTime(), size, match ?? FindMatch(matchPath));
+    }
 
     public static bool IsTemporaryWpilog(string fileName)
     {
@@ -54,6 +85,36 @@ public static partial class LogFileNames
     }
 
     /// <summary>
+    /// Parses a log name of the 2027 Driver Station. The date in the name is UTC. There is only a match if the FMS was
+    /// connected.
+    /// </summary>
+    public static bool TryParseDriverStation(string fileName, out DateTimeOffset date, out MatchInfo? match)
+    {
+        match = null;
+        var m = DriverStationRegex().Match(fileName);
+        if (!DateTimeOffset.TryParseExact(m.Groups["date"].Value, "yyyyMMdd_HHmmss", CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal, out date))
+            return false;
+
+        if (m.Groups["kind"].Value != "FMS") return true;
+        var matchInfo = DriverStationMatchRegex().Match(m.Groups["match"].Value);
+        if (matchInfo.Success && ParseDriverStationType(matchInfo.Groups["type"].Value) is { } type)
+            match = new MatchInfo(matchInfo.Groups["event"].Value, type, ParseNumber(matchInfo));
+        return true;
+    }
+
+    private static MatchType? ParseDriverStationType(string type)
+    {
+        return type.ToUpperInvariant() switch
+        {
+            "1" or "P" or "PRACTICE" => MatchType.Practice,
+            "2" or "Q" or "QUAL" or "QUALIFICATION" => MatchType.Qualification,
+            "3" or "E" or "ELIM" or "ELIMINATION" or "PLAYOFF" => MatchType.Elimination,
+            _ => null // none or test
+        };
+    }
+
+    /// <summary>
     /// Looks for "{event}_{P|Q|E}{match}" (e.g. BCVI_Q15) in the file name, then in the folders that contain it, from the
     /// closest one.
     /// </summary>
@@ -62,6 +123,8 @@ public static partial class LogFileNames
     {
         foreach (var name in path.Split('/').Reverse())
         {
+            if (TryParseDriverStation(name, out _, out var match)) return match;
+
             var m = MatchInNameRegex().Match(name);
             if (m.Success) return new MatchInfo(m.Groups["event"].Value, ParseType(m), ParseNumber(m));
         }

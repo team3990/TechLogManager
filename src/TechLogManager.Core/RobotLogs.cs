@@ -32,36 +32,13 @@ public static class RobotLogs
                     continue;
                 }
 
-                entries.Add(CreateEntry(source, file, directory));
+                // Also look in the folder names: CTRE names the folder of a session after the match
+                entries.Add(LogFileNames.CreateEntry(source, file.Name, file.FullName, file.FullName[directory.Length..],
+                    file.LastWriteTimeUtc, file.Length));
             }
         }
 
         return entries;
-    }
-
-    private static LogEntry CreateEntry(LogSource source, RemoteFile file, string logDirectory)
-    {
-        DateTimeOffset? date = null;
-        MatchInfo? match = null;
-        var modified = new DateTimeOffset(file.LastWriteTimeUtc, TimeSpan.Zero);
-
-        switch (source)
-        {
-            case LogSource.Wpilog when LogFileNames.TryParseWpilog(file.Name, out var wpilogDate, out match):
-                date = wpilogDate;
-                break;
-            case LogSource.Hoot when LogFileNames.TryParseHoot(file.Name, out var hootDate, modified: modified):
-                date = hootDate.ToUniversalTime();
-                break;
-        }
-
-        // Also look in the folder names: CTRE names the folder of a session after the match
-        match ??= LogFileNames.FindMatch(file.FullName[logDirectory.Length..]);
-
-        // Fall back to the modification time when the name has no date in it
-        date ??= modified;
-
-        return new LogEntry(source, file.Name, file.FullName, date, file.Length, match);
     }
 
     /// <summary>Downloads to "{dest}/wpilog/{name}" or "{dest}/hoot/{name}" and returns the local path.</summary>

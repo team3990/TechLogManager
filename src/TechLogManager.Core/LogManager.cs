@@ -23,7 +23,38 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
         _limelight.Dispose();
     }
 
-    /// <summary>Connects to the robot. Required before anything else (the Limelight list is also read from the robot).</summary>
+    /// <summary>Where to look for Driver Station logs, on this computer.</summary>
+    internal IReadOnlyList<string> DriverStationDirectories { get; init; } = DriverStationLogs.Directories;
+
+    /// <summary>
+    /// Connects to the robot if one of the sources needs it, then lists the logs (see <see cref="ListAsync"/>). If the
+    /// connection fails, the logs of this computer are still listed and the failure is in
+    /// <see cref="ListResult.Errors"/>.
+    /// </summary>
+    /// <exception cref="Exception">The connection failed and there is nothing to list without the robot.</exception>
+    public async Task<ListResult> ConnectAndListAsync(IReadOnlyCollection<LogSource> sources,
+        CancellationToken ct = default)
+    {
+        var local = sources.Where(s => s.IsLocal()).ToList();
+        if (local.Count < sources.Count)
+            try
+            {
+                await ConnectAsync(ct);
+            }
+            catch (Exception ex) when (local.Count > 0 && !ct.IsCancellationRequested)
+            {
+                _log(ex.Message);
+                var result = await ListAsync(local, ct);
+                return result with { Errors = [ex.Message, ..result.Errors] };
+            }
+
+        return await ListAsync(sources, ct);
+    }
+
+    /// <summary>
+    /// Connects to the robot. Required before anything else, except for the logs of this computer (the Limelight list is
+    /// also read from the robot).
+    /// </summary>
     public Task ConnectAsync(CancellationToken ct = default)
     {
         return _robot.ConnectAsync(ct);
@@ -48,6 +79,10 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
                     entries.AddRange(result.Entries);
                     errors.AddRange(result.Errors);
                 }
+                else if (source == LogSource.DriverStation)
+                {
+                    entries.AddRange(await Task.Run(() => DriverStationLogs.List(DriverStationDirectories, _log), ct));
+                }
                 else
                 {
                     entries.AddRange(await RobotLogs.ListAsync(_robot, source, _log, ct));
@@ -60,12 +95,17 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
                 errors.Add(error);
             }
 
+        return new ListResult(SortAndNameLogs(entries), errors);
+    }
+
+    /// <summary>Newest first, with unique names.</summary>
+    internal static List<LogEntry> SortAndNameLogs(IEnumerable<LogEntry> entries)
+    {
         // Stable sort: entries without a date keep their relative order, after the dated ones
-        var sorted = MakeNamesUnique(entries)
+        return MakeNamesUnique(entries)
             .OrderBy(e => e.Date == null)
             .ThenByDescending(e => e.Date)
             .ToList();
-        return new ListResult(sorted, errors);
     }
 
     /// <summary>
@@ -99,8 +139,8 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
         CancellationToken ct = default)
     {
         return RunAsync(entries, finished, (logs, done) => Task.WhenAll(logs
-            .GroupBy(e => e.Device)
-            .Select(device => ForEachAsync(device, device.Key == null ? RobotDownloads : 1,
+            .GroupBy(e => (IsLocal: e.Source.IsLocal(), e.Device))
+            .Select(device => ForEachAsync(device, device.Key is (false, null) ? RobotDownloads : 1,
                 async entry => done(entry, await TryDownloadAsync(entry, dest, bytesDownloaded, ct))))));
     }
 
@@ -111,9 +151,12 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
         {
             _log($"Downloading {entry.Name}...");
             var progress = bytesDownloaded == null ? null : new Progress<long>(bytes => bytesDownloaded(entry, bytes));
-            var path = entry.Source == LogSource.Limelight
-                ? await _limelight.DownloadAsync(entry, dest, progress, ct)
-                : await RobotLogs.DownloadAsync(_robot, entry, dest, progress, ct);
+            var path = entry.Source switch
+            {
+                LogSource.Limelight => await _limelight.DownloadAsync(entry, dest, progress, ct),
+                LogSource.DriverStation => await DriverStationLogs.DownloadAsync(entry, dest, progress, ct),
+                _ => await RobotLogs.DownloadAsync(_robot, entry, dest, progress, ct)
+            };
             _log($"Downloaded {entry.Name} to {path}");
             return new DownloadResult(entry.Name, entry.Source, path, null);
         }
@@ -125,8 +168,8 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
     }
 
     /// <summary>
-    /// Deletes logs, from the robot and the Limelights at the same time. One that fails is reported in its result and does
-    /// not stop the others. The results are in the order of the entries.
+    /// Deletes logs, from the robot, the Limelights and this computer at the same time. One that fails is reported in
+    /// its result and does not stop the others. The results are in the order of the entries.
     /// </summary>
     /// <param name="finished">Called after each log, never twice at the same time.</param>
     public Task<List<DeleteResult>> DeleteManyAsync(IReadOnlyList<LogEntry> entries,
@@ -136,10 +179,10 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
         {
             _log($"Deleting {Display.Number(logs.Count)} log(s)...");
             return Task.WhenAll(logs
-                .GroupBy(e => e.Device)
-                .Select(device => device.Key == null
+                .GroupBy(e => (IsLocal: e.Source.IsLocal(), e.Device))
+                .Select(device => device.Key is (false, null)
                     ? RobotLogs.DeleteManyAsync(_robot, device.ToList(), Deleted, ct)
-                    : ForEachAsync(device, 1, async entry => Deleted(entry, await TryDeleteRecordingAsync(entry, ct)))));
+                    : ForEachAsync(device, 1, async entry => Deleted(entry, await TryDeleteAsync(entry, ct)))));
 
             void Deleted(LogEntry entry, string? error)
             {
@@ -149,11 +192,13 @@ public sealed class LogManager(string host, Action<string>? log = null) : IDispo
         });
     }
 
-    private async Task<string?> TryDeleteRecordingAsync(LogEntry entry, CancellationToken ct)
+    /// <summary>Deletes a log that is not in the storage of the robot.</summary>
+    private async Task<string?> TryDeleteAsync(LogEntry entry, CancellationToken ct)
     {
         try
         {
-            await _limelight.DeleteAsync(entry, ct);
+            if (entry.Source == LogSource.DriverStation) DriverStationLogs.Delete(entry);
+            else await _limelight.DeleteAsync(entry, ct);
             return null;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
