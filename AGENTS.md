@@ -45,6 +45,7 @@ Directory.Build.props         version of every project, replaced by the release 
 packaging/                    icons for the Linux and macOS packages
 .github/workflows/release.yml installers for every OS, published as a GitHub release when a v* tag is pushed
 global.json                   makes `dotnet test` use Microsoft.Testing.Platform (required by xunit.v3)
+docs/                         details only needed for some tasks: download speeds, how to test an update
 logsSample/                   real sample logs, NOT committed (gitignored); used by a test if present
 ```
 
@@ -107,20 +108,8 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - Downloads go to `{dest}/wpilog/`, `{dest}/hoot/`, `{dest}/driverstation/`, `{dest}/limelight/{limelight}/{recording}/`.
   Files are written to `*.part` then renamed, so an interrupted download never looks complete.
 - **Downloads**: 3 at the same time from the robot, 1 per Limelight, all in parallel. Files over 1 MB are compressed by
-  the robot (`nice gzip -1`). Measured on a real Systemcore, 3 logs at the same time:
-
-  | | SFTP | Compressed |
-  |---|---|---|
-  | Ethernet through the radio (100 Mb/s), `.wpilog` | 12 MB/s | 87 MB/s |
-  | Ethernet through the radio (100 Mb/s), `.hoot` | 12 MB/s | 15 to 19 MB/s |
-  | Wi-Fi of the Systemcore (next to it), `.wpilog` | 9 MB/s | 84 MB/s |
-  | Wi-Fi of the Systemcore (next to it), `.hoot` | 9 MB/s | 13 MB/s |
-  | USB cable (USB 2.0), `.wpilog` | 11 MB/s | 72 to 84 MB/s |
-  | USB cable (USB 2.0), `.hoot` | 19 MB/s | 15 to 16 MB/s |
-
-  Hoot logs only become 1.7 times smaller, and one core compresses 8 to 11 MB/s of them. So a single one is slower than
-  with SFTP (3 times over USB: 23 MB/s). They are compressed anyway, because it helps the long downloads: many logs over
-  the radio or the Wi-Fi.
+  the robot (`nice gzip -1`). Hoot logs gain little from it and a single one
+  is even slower, but it is on purpose: the measured speeds and the reason are in `docs/download-speeds.md`.
 - **Deletes**: one `rm` for up to 100 files, then the script checks which ones are still there, and `rmdir`s the session
   folders (it refuses the ones that are not empty). Paths go through `RobotCommands.Quote`, never directly in a command.
   On a real Systemcore, 281 logs (4.4 GB) were deleted in 1.5 s.
@@ -209,25 +198,7 @@ dotnet run --project src/TechLogManager.Cli -- list --json
 - `VPK_VERSION` in the workflow must be the version of the Velopack package. Never change the `--packId`, the channels
   or the macOS `--bundleId`: the installed apps would not find their updates any more.
 
-To test an update without publishing, build two versions that look for updates on this computer (bash, Git Bash on
-Windows; on macOS use `osx-arm64` for both the runtime and the channel, `packaging/icon.icns` and the single-file options; on Windows `win-x64`,
-channel `win`, `TechLogManager.exe` and `src/TechLogManager/Assets/icon.ico`; on Linux `mksquashfs` is needed):
-
-```shell
-export DOTNET_ROLL_FORWARD=Major
-dotnet tool install vpk --version 1.2.161 --tool-path /tmp/tlmtest/vpk
-for v in 3.0.0 3.1.0; do
-  dotnet publish src/TechLogManager -c Release -r linux-x64 --self-contained -p:Version=$v \
-    -p:UpdateSource=http://localhost:8391/ -o /tmp/tlmtest/app-$v
-  /tmp/tlmtest/vpk/vpk pack --packId TechLogManager --packTitle "TechLogManager" --packVersion $v \
-    --packDir /tmp/tlmtest/app-$v --mainExe TechLogManager --icon packaging/icon.png \
-    --runtime linux-x64 --channel linux --delta None --outputDir /tmp/tlmtest/$v
-done
-python3 -m http.server 8391 --bind 127.0.0.1 --directory /tmp/tlmtest/3.1.0   # then install and start 3.0.0
-```
-
-The downloaded updates are cached (`/var/tmp/velopack` on Linux, `~/Library/Caches/velopack` on macOS, `packages` in the
-installation folder on Windows): delete them to start a test again, or the old version updates itself when it starts.
+To test an update without publishing, follow `docs/testing-updates.md`.
 
 ## The tlm command in the terminals
 
