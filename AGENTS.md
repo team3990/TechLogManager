@@ -68,9 +68,11 @@ dotnet run --project src/TechLogManager.Cli -- list --json
   offset 0x48 (undocumented, used only by a test to check the parsing).
   Sometimes CTRE writes the UTC time instead (3 of 144 real logs): the log would then be modified before it starts, which
   is how `TryParseHoot` detects it. This only works west of Greenwich. Some hoot logs are empty on the robot (0 bytes).
-  During a match, CTRE puts the event and match at the start of the file name and names the session folder after the
-  match (on Systemcore since Phoenix 26.70.0-alpha-2, see https://api.ctr-electronics.com/changelog). The exact
-  separators are not documented and we have no real sample yet, so the date is accepted anywhere in the name.
+  During a match, CTRE adds `{event}_{P|Q|E}{match}` (e.g. `BCVI_Q15`) to the file name and names the session folder
+  after the match (on Systemcore since Phoenix 26.70.0-alpha-2, see https://api.ctr-electronics.com/changelog). This
+  format is not documented: it was read in the alpha-2 library (`HootWriterMgr::GetMatchFilename`). We have no real
+  sample yet and do not know if it is before or after the date, so both are accepted. The documentation of Phoenix
+  27.0.0-beta-1 (WPILib beta 1) describes the same names and folders, but its library was not checked.
 - **limelight**: the robot code writes the Limelight names to `/home/systemcore/limelights.json`
   (JSON array of host names without `.local`). Endpoints on `http://{name}.local:5807`: `GET /videolist`,
   `GET /recording/{name}.avi` (+ `_manifest.jsonl`, `_bootlog.txt.gz`), `DELETE /delete-video?name={name}`.
@@ -263,7 +265,10 @@ tlm download <name> <name> --dest <dir>
 - To get logs without moving the robot, deploy a program that has no motors. The `.wpilog` stays `WPILIB_TBD_` until a
   Driver Station connects.
 - The clock of the robot can be wrong when it has no internet.
-- A USB stick (FAT32) is mounted on `/U` when it is plugged in, but the robot code only logs on it after a restart.
+- A USB stick (FAT32) is mounted on `/U` when it is plugged in. WPILib (`DataLogManager`, alpha-8 and beta 1) looks for it
+  every 5 s and moves the current log to it if it is 10 MB or less, otherwise it needs a restart. This was read in its
+  code, not tested, and not checked for the hoot logs. WPILib and CTRE write to `/u/logs`, in lower case: check on a robot
+  that it is the same folder (`ls -ld /u /U`).
 - The event and match set by hand in the Driver Station are saved in the logs (`NT:/DriverStation/EventName`), but not in
   the file names: that still needs a real FMS.
 - The Systemcore has its own Wi-Fi network, where it is `172.30.0.1`.

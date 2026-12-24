@@ -25,7 +25,8 @@ public static partial class LogFileNames
     [GeneratedRegex(@"^(?<event>.+)_(?:(?<type>[A-Za-z]+)_?|(?<type>\d)_)(?<num>\d{1,4})(?:\(\d+\))?$")]
     private static partial Regex DriverStationMatchRegex();
 
-    // CTRE: yyyy-MM-dd_HH-mm-ss.hoot (robot local time), with the event and match before the date during a match
+    // CTRE: yyyy-MM-dd_HH-mm-ss.hoot (robot local time), with {event}_{P|Q|E}{match} before or after the date
+    // during a match
     [GeneratedRegex(@"(?<!\d)(?<date>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})(?!\d).*\.hoot$")]
     private static partial Regex HootRegex();
 

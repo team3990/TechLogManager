@@ -85,6 +85,8 @@ public class LogFileNamesTests
     [Theory]
     [InlineData("/BCVI_Q15_2026-03-06_14-33-03/BCVI_Q15_rio_2026-03-06_14-33-08.hoot", "BCVI", 15)]
     [InlineData("/BCVI_Q15_2026-03-06_14-33-03/2026-03-06_14-33-08.hoot", "BCVI", 15)] // folder only
+    [InlineData("/2027-03-06_14-33-03/BCVI_Q15_2027-03-06_14-33-08.hoot", "BCVI", 15)] // 2027: match before the date
+    [InlineData("/2027-03-06_14-33-03/2027-03-06_14-33-08_BCVI_Q15.hoot", "BCVI", 15)] // or after it
     [InlineData("/BCVI_Q15/BCVI_Q16.hoot", "BCVI", 16)] // the file name wins
     [InlineData("/2026-03-06/BCVI-Q15.hoot", "BCVI", 15)]
     [InlineData("rec_ONHAM1_Q27", "ONHAM1", 27)]
@@ -114,6 +116,8 @@ public class LogFileNamesTests
     [InlineData("2026-10-07_13-19-42.hoot", "2026-10-07T17:19:42Z")]
     [InlineData("2027-01-15_10-00-00.hoot", "2027-01-15T15:00:00Z")] // winter: UTC-5
     [InlineData("BCVI_Q15_rio_2027-01-15_10-00-00.hoot", "2027-01-15T15:00:00Z")]
+    [InlineData("BCVI_Q15_2027-01-15_10-00-00.hoot", "2027-01-15T15:00:00Z")]
+    [InlineData("2027-01-15_10-00-00_BCVI_Q15.hoot", "2027-01-15T15:00:00Z")]
     public void Hoot_DateIsRobotLocalTime(string name, string expected)
     {
         Assert.True(LogFileNames.TryParseHoot(name, out var date, RobotTimeZone));
